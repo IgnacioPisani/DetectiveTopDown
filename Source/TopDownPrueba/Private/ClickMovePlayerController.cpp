@@ -156,6 +156,8 @@ void AClickMovePlayerController::SetupInputComponent()
 			EIC->BindAction(RotateCameraRightAction, ETriggerEvent::Started, this, &AClickMovePlayerController::OnRotateCameraRight);
 		}
 	}
+	// Tecla fija para abrir/cerrar la ficha de la víctima.
+	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AClickMovePlayerController::ToggleVictimFile);
 }
 
 
@@ -169,6 +171,32 @@ void AClickMovePlayerController::OnRotateCameraRight()
 {
 	UE_LOG(LogTemp, Warning, TEXT("OnRotateCameraRight llamado"));
 	RotateCameraStep(CameraRotationStepDegrees);
+}
+
+void AClickMovePlayerController::ToggleVictimFile()
+{
+	if (!VictimFileWidgetClass)
+	{
+		return;
+	}
+
+	// Si la ficha es la capa de arriba, la cerramos.
+	if (GetCurrentMode() == EInteractionMode::ShowUI
+		&& FocusStack.Num() > 0
+		&& FocusStack.Last().Widget
+		&& FocusStack.Last().Widget->IsA(VictimFileWidgetClass))
+	{
+		PopFocus();
+		return;
+	}
+
+	// Solo se abre desde el top-down, sin ninguna otra capa activa
+	// (ni sub-escena, ni examine, ni otra UI como el teléfono).
+	if (GetCurrentMode() == EInteractionMode::None)
+	{
+		StopMovement();
+		PushShowUI(VictimFileWidgetClass);
+	}
 }
 
 void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)

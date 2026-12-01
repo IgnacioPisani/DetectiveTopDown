@@ -14,10 +14,13 @@
   <component name="ChangeListManager">
     <list default="true" id="06f82558-739e-4758-a73b-44a8ed883dd4" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/DA_Loop1.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/DA_Loop1.uasset" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" beforeDir="false" afterPath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Private/LoopDirector.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Private/LoopDirector.cpp" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Public/LoopDirector.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Public/LoopDirector.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/TopDown/Blueprints/BP_TopDownController.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/TopDown/Blueprints/BP_TopDownController.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Widget/WBP_Tel.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/WBP_Tel.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Private/ClickMovePlayerController.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Private/ClickMovePlayerController.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Private/TelefonoWidget.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Private/TelefonoWidget.cpp" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Public/ClickMovePlayerController.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Public/ClickMovePlayerController.h" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Public/TelefonoWidget.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Public/TelefonoWidget.h" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -44,6 +47,7 @@
 }</component>
   <component name="HighlightingSettingsPerFile">
     <setting file="file://$PROJECT_DIR$/../../../../../Program Files/Epic Games/UE_5.6/Engine/Source/Developer/AITestSuite/Classes/MockAI.h" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/../../../../../Program Files/Epic Games/UE_5.6/Engine/Source/Runtime/Engine/Classes/Engine/GameInstance.h" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/ClickMovePlayerController.cpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/FocusTypes.cpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/LoopDirector.cpp" root0="FORCE_HIGHLIGHTING" />
@@ -51,6 +55,7 @@
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/PickableTypes.cpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/RoomCameraTrigger.cpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/SubSceneFirstPersonPawn.cpp" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Private/VictimProfileWidget.cpp" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/ClickMovePlayerController.h" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/FocusTypes.h" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/LoopDirector.h" root0="FORCE_HIGHLIGHTING" />
@@ -58,6 +63,7 @@
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/PickableTypes.h" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/RoomCameraTrigger.h" root0="FORCE_HIGHLIGHTING" />
     <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/SubSceneFirstPersonPawn.h" root0="FORCE_HIGHLIGHTING" />
+    <setting file="file://$PROJECT_DIR$/Source/TopDownPrueba/Public/VictimProfileWidget.h" root0="FORCE_HIGHLIGHTING" />
   </component>
   <component name="ProjectColorInfo">{
   &quot;associatedIndex&quot;: 1
@@ -233,6 +239,8 @@
       <workItem from="1795030764265" duration="592000" />
       <workItem from="1795545463126" duration="1123000" />
       <workItem from="1795547516991" duration="1835000" />
+      <workItem from="1796081140225" duration="309000" />
+      <workItem from="1796086188177" duration="1081000" />
     </task>
     <servers />
   </component>

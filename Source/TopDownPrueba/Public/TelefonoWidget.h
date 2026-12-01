@@ -49,7 +49,12 @@ protected:
 	// Imagen que reemplaza a Image_0 cuando el código es correcto.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telefono")
 	TObjectPtr<UTexture2D> SuccessImage;
+// Si está tildado, al acertar el código se completa el nombre en la ficha de la víctima.
+UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telefono|Victim")
+bool bGivesVictimName = true;
 
+UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telefono|Victim", meta = (EditCondition = "bGivesVictimName"))
+FText VictimNameToGive;
 
 	// Los nombres deben coincidir EXACTO con los del widget.
 	UPROPERTY(meta = (BindWidget)) TObjectPtr<UImage> Image_Light;

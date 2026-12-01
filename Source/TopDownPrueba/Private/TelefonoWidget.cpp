@@ -1,4 +1,6 @@
 #include "TelefonoWidget.h"
+#include "VictimFileSubsystem.h"
+#include "Engine/GameInstance.h"
 #include "Components/Button.h"
 #include "Components/TextBlock.h"
 #include "Components/Image.h"
@@ -83,10 +85,23 @@ void UTelefonoWidget::OnLlamar()
 		{
 			Image_Light->SetBrushFromTexture(SuccessImage);
 		}
+
 		if (TextBlock_Display)
 		{
 			TextBlock_Display->SetText(FText::FromString(TEXT("CALLING...")));
 		}
+
+		if (bGivesVictimName && !VictimNameToGive.IsEmpty())
+		{
+			if (const UGameInstance* GI = GetGameInstance())
+			{
+				if (UVictimFileSubsystem* V = GI->GetSubsystem<UVictimFileSubsystem>())
+				{
+					V->SetVictimName(VictimNameToGive);
+				}
+			}
+		}
+
 		OnCallSuccess.Broadcast();
 	}
 	else

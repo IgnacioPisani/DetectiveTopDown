@@ -28,7 +28,10 @@ class AClickMovePlayerController : public APlayerController
 	GENERATED_BODY()
 public:
 	AClickMovePlayerController();
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<UUserWidget> VictimFileWidgetClass;
 
+	void ToggleVictimFile();
 	
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void RefreshRoomVisibility();
