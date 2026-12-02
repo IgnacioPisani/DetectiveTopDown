@@ -11,6 +11,9 @@ class UInputMappingContext;
 class UInputAction;
 class UPickableComponent;
 class ACameraActor;
+class USoundBase;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhotoTaken, AActor*, Subject);
 // Arriba del archivo, antes de la clase:
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSubSceneStateChanged, bool, bIsEntering);
 
@@ -63,6 +66,43 @@ public:
 	// Dentro de la clase, en la sección public:
 	UPROPERTY(BlueprintAssignable, Category = "Post Process")
 	FOnSubSceneStateChanged OnSubSceneStateChanged;
+
+	// Se dispara al sacar una foto. Subject = actor en el centro del encuadre (puede ser null).
+	UPROPERTY(BlueprintAssignable, Category = "Photo")
+	FOnPhotoTaken OnPhotoTaken;
+
+	UFUNCTION(BlueprintPure, Category = "Photo")
+	bool IsInPhotoMode() const { return bPhotoMode; }
+
+	// Útil para llamarlo desde otros sistemas (ej. antes de teletransportar).
+	void ExitPhotoMode();
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	TSubclassOf<UUserWidget> PhotoHUDClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoEyeHeight = 160.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoFOV = 70.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoLookSpeed = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoMinPitch = -50.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoMaxPitch = 50.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoCooldown = 0.7f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoTraceDistance = 2500.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	TObjectPtr<USoundBase> PhotoShutterSound;
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -172,5 +212,18 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */
 	void PopFocus();
+private:
+	void EnterPhotoMode();
+	void TakePhoto();
+	void TickPhotoLook();
 
+	bool bPhotoMode = false;
+	float LastPhotoTime = -100.f;
+	FRotator PhotoRot;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ACameraActor> PhotoCameraActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> PhotoHUD;
 };

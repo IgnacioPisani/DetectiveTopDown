@@ -9,6 +9,10 @@
 #include "EnhancedInputSubsystems.h"
 #include "GameFramework/Pawn.h"
 #include "RoomCameraPivot.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "PickableComponent.h"
 #include "SubSceneFirstPersonPawn.h"
 #include "VictimFileSubsystem.h"
@@ -165,11 +169,163 @@ void AClickMovePlayerController::SetupInputComponent()
 	}
 	// Tecla fija para abrir/cerrar la ficha de la víctima.
 	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AClickMovePlayerController::ToggleVictimFile);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AClickMovePlayerController::EnterPhotoMode);
+	InputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this, &AClickMovePlayerController::ExitPhotoMode);
+	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AClickMovePlayerController::TakePhoto);
+}
+
+void AClickMovePlayerController::EnterPhotoMode()
+{
+	if (bPhotoMode || GetCurrentMode() != EInteractionMode::None || FocusStack.Num() > 0)
+	{
+		return;
+	}
+
+	APawn* P = GetPawn();
+	if (!P || !GetWorld())
+	{
+		return;
+	}
+
+	StopMovement();
+	ClearPendingPickable();
+	FollowTime = 0.f;
+
+	PhotoRot = FRotator(0.f, P->GetActorRotation().Yaw, 0.f);
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	PhotoCameraActor = GetWorld()->SpawnActor<ACameraActor>(
+		P->GetActorLocation() + FVector(0.f, 0.f, PhotoEyeHeight), PhotoRot, Params);
+
+	if (!PhotoCameraActor)
+	{
+		return;
+	}
+
+	PhotoCameraActor->GetCameraComponent()->SetFieldOfView(PhotoFOV);
+
+	bPhotoMode = true;
+	LastPhotoTime = GetWorld()->GetTimeSeconds() - PhotoCooldown + 0.2f; // pequeña espera antes de la primera foto
+
+	P->SetActorHiddenInGame(true);
+	SetViewTargetWithBlend(PhotoCameraActor, 0.f);
+
+	bShowMouseCursor = false;
+	SetInputMode(FInputModeGameOnly());
+	ApplyPersistentMouseCapture();
+
+	if (PhotoHUDClass && !PhotoHUD)
+	{
+		PhotoHUD = CreateWidget<UUserWidget>(this, PhotoHUDClass);
+		if (PhotoHUD)
+		{
+			PhotoHUD->AddToViewport(10);
+		}
+	}
+}
+
+void AClickMovePlayerController::ExitPhotoMode()
+{
+	if (!bPhotoMode)
+	{
+		return;
+	}
+	bPhotoMode = false;
+
+	if (PhotoHUD)
+	{
+		PhotoHUD->RemoveFromParent();
+		PhotoHUD = nullptr;
+	}
+
+	APawn* P = GetPawn();
+	if (P)
+	{
+		P->SetActorHiddenInGame(false);
+	}
+
+	if (ActiveRoomPivot.IsValid())
+	{
+		SetViewTargetWithBlend(ActiveRoomPivot.Get(), 0.f);
+	}
+	else if (P)
+	{
+		SetViewTargetWithBlend(P, 0.f);
+	}
+
+	if (PhotoCameraActor)
+	{
+		PhotoCameraActor->Destroy();
+		PhotoCameraActor = nullptr;
+	}
+
+	bShowMouseCursor = true;
+	SetInputMode(FInputModeGameOnly());
+	ReleaseMouseCapture();
+}
+
+void AClickMovePlayerController::TickPhotoLook()
+{
+	if (!PhotoCameraActor)
+	{
+		return;
+	}
+
+	float DX = 0.f, DY = 0.f;
+	GetInputMouseDelta(DX, DY);
+
+	PhotoRot.Yaw += DX * PhotoLookSpeed;
+	PhotoRot.Pitch = FMath::Clamp(PhotoRot.Pitch + DY * PhotoLookSpeed, PhotoMinPitch, PhotoMaxPitch);
+	PhotoCameraActor->SetActorRotation(PhotoRot);
+}
+
+void AClickMovePlayerController::TakePhoto()
+{
+	if (!bPhotoMode || !PhotoCameraActor || !GetWorld())
+	{
+		return;
+	}
+
+	const float Now = GetWorld()->GetTimeSeconds();
+	if (Now - LastPhotoTime < PhotoCooldown)
+	{
+		return;
+	}
+	LastPhotoTime = Now;
+
+	// Qué hay en el centro del encuadre.
+	const FVector Start = PhotoCameraActor->GetActorLocation();
+	const FVector End = Start + PhotoRot.Vector() * PhotoTraceDistance;
+
+	FCollisionQueryParams Query;
+	Query.AddIgnoredActor(GetPawn());
+	Query.AddIgnoredActor(PhotoCameraActor);
+
+	FHitResult Hit;
+	AActor* Subject = nullptr;
+	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, ECC_Visibility, Query))
+	{
+		Subject = Hit.GetActor();
+	}
+
+	// Flash + sonido.
+	if (PlayerCameraManager)
+	{
+		PlayerCameraManager->StartCameraFade(0.9f, 0.f, 0.25f, FLinearColor::White, false, false);
+	}
+	if (PhotoShutterSound)
+	{
+		UGameplayStatics::PlaySound2D(this, PhotoShutterSound);
+	}
+
+	OnPhotoTaken.Broadcast(Subject);
 }
 
 
 void AClickMovePlayerController::OnRotateCameraLeft()
 {
+	if (bPhotoMode) return;
 	UE_LOG(LogTemp, Warning, TEXT("OnRotateCameraLeft llamado"));
 	RotateCameraStep(-CameraRotationStepDegrees);
 }
@@ -182,6 +338,7 @@ void AClickMovePlayerController::OnRotateCameraRight()
 
 void AClickMovePlayerController::ToggleVictimFile()
 {
+	if (bPhotoMode) return;
 	if (!VictimFileWidgetClass)
 	{
 		return;
@@ -220,6 +377,7 @@ void AClickMovePlayerController::OnVictimDataDiscovered()
 
 void AClickMovePlayerController::OpenVictimFileAuto()
 {
+	if (bPhotoMode) ExitPhotoMode();
 	// Ya está abierta como capa superior: no la duplicamos.
 	if (FocusStack.Num() > 0
 		&& FocusStack.Last().Widget
@@ -250,7 +408,19 @@ void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
 void AClickMovePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
-	
+	if (bPhotoMode)
+	{
+		// Red de seguridad: si se perdió el evento de soltar, salimos igual.
+		if (!IsInputKeyDown(EKeys::RightMouseButton))
+		{
+			ExitPhotoMode();
+		}
+		else
+		{
+			TickPhotoLook();
+			return;
+		}
+	}
 	if (!IsFocused())
 	{
 		if (!CachedCameraBoom.IsValid() && !ActiveRoomPivot.IsValid())
@@ -309,6 +479,7 @@ void AClickMovePlayerController::ClearPendingPickable()
 
 void AClickMovePlayerController::OnInputStarted()
 {
+	if (bPhotoMode) return;
 	const EInteractionMode Mode = GetCurrentMode();
 
 	if (Mode == EInteractionMode::Examine)
@@ -357,6 +528,7 @@ bool AClickMovePlayerController::CanInteractWithPickable(const UPickableComponen
 
 void AClickMovePlayerController::OnSetDestinationTriggered()
 {
+	if (bPhotoMode) return;
 	if (IsFocused())
 	{
 		return;
@@ -381,6 +553,7 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 
 void AClickMovePlayerController::OnSetDestinationReleased()
 {
+	if (bPhotoMode) return;
 	if (IsFocused())
 	{
 		return;
@@ -496,6 +669,7 @@ void AClickMovePlayerController::OnLook(const FInputActionValue& Value)
 
 void AClickMovePlayerController::OnCancel()
 {
+	if (bPhotoMode) return;
 	PopFocus();
 }
 
