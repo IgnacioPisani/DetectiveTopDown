@@ -7,6 +7,7 @@
 #include "Camera/CameraActor.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "PhotoHUDWidget.h"
 #include "GameFramework/Pawn.h"
 #include "RoomCameraPivot.h"
 #include "Camera/CameraComponent.h"
@@ -206,6 +207,7 @@ void AClickMovePlayerController::EnterPhotoMode()
 	PhotoCameraActor->GetCameraComponent()->SetFieldOfView(PhotoFOV);
 
 	bPhotoMode = true;
+	OnPhotoModeChanged.Broadcast(true);
 	LastPhotoTime = GetWorld()->GetTimeSeconds() - PhotoCooldown + 0.2f; // pequeña espera antes de la primera foto
 
 	P->SetActorHiddenInGame(true);
@@ -232,7 +234,7 @@ void AClickMovePlayerController::ExitPhotoMode()
 		return;
 	}
 	bPhotoMode = false;
-
+	OnPhotoModeChanged.Broadcast(false);
 	if (PhotoHUD)
 	{
 		PhotoHUD->RemoveFromParent();
@@ -308,7 +310,10 @@ void AClickMovePlayerController::TakePhoto()
 	{
 		Subject = Hit.GetActor();
 	}
-
+	if (UPhotoHUDWidget* HUD = Cast<UPhotoHUDWidget>(PhotoHUD))
+	{
+		HUD->PlayShotImage();
+	}
 	// Flash + sonido.
 	if (PlayerCameraManager)
 	{

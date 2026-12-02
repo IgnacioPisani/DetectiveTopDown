@@ -17,7 +17,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhotoTaken, AActor*, Subject);
 // Arriba del archivo, antes de la clase:
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnSubSceneStateChanged, bool, bIsEntering);
 
-
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhotoModeChanged, bool, bIsEntering);
 /**
  * PlayerController del nivel top-down. Maneja:
  *   - Click-to-move normal (NavMesh) cuando no hay nada en el stack de foco.
@@ -66,6 +66,9 @@ public:
 	// Dentro de la clase, en la sección public:
 	UPROPERTY(BlueprintAssignable, Category = "Post Process")
 	FOnSubSceneStateChanged OnSubSceneStateChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Post Process")
+	FOnPhotoModeChanged OnPhotoModeChanged;
 
 	// Se dispara al sacar una foto. Subject = actor en el centro del encuadre (puede ser null).
 	UPROPERTY(BlueprintAssignable, Category = "Photo")
