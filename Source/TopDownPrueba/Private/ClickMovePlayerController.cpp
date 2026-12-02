@@ -11,6 +11,9 @@
 #include "RoomCameraPivot.h"
 #include "PickableComponent.h"
 #include "SubSceneFirstPersonPawn.h"
+#include "VictimFileSubsystem.h"
+
+class UVictimFileSubsystem;
 
 AClickMovePlayerController::AClickMovePlayerController()
 {
@@ -118,6 +121,10 @@ if (APawn* ControlledPawn = GetPawn())
 		TargetCameraYaw = Boom->GetRelativeRotation().Yaw;
 	}
 }
+	if (UVictimFileSubsystem* V = GetGameInstance()->GetSubsystem<UVictimFileSubsystem>())
+	{
+		V->OnVictimDataDiscovered.AddUniqueDynamic(this, &AClickMovePlayerController::OnVictimDataDiscovered);
+	}
 }
 
 
@@ -197,6 +204,32 @@ void AClickMovePlayerController::ToggleVictimFile()
 		StopMovement();
 		PushShowUI(VictimFileWidgetClass);
 	}
+}
+
+void AClickMovePlayerController::OnVictimDataDiscovered()
+{
+	if (!bAutoOpenVictimFile || !VictimFileWidgetClass)
+	{
+		return;
+	}
+
+	// Si llegan varios datos juntos (nombre + edad + foto), se abre una sola vez.
+	GetWorldTimerManager().SetTimer(AutoOpenTimer, this,
+		&AClickMovePlayerController::OpenVictimFileAuto, AutoOpenDelay, false);
+}
+
+void AClickMovePlayerController::OpenVictimFileAuto()
+{
+	// Ya está abierta como capa superior: no la duplicamos.
+	if (FocusStack.Num() > 0
+		&& FocusStack.Last().Widget
+		&& FocusStack.Last().Widget->IsA(VictimFileWidgetClass))
+	{
+		return;
+	}
+
+	StopMovement();
+	PushShowUI(VictimFileWidgetClass);
 }
 
 void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)

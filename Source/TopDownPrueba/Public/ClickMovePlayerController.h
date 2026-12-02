@@ -32,6 +32,14 @@ public:
 	TSubclassOf<UUserWidget> VictimFileWidgetClass;
 
 	void ToggleVictimFile();
+
+	// Abrir la ficha sola al descubrir un dato nuevo.
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	bool bAutoOpenVictimFile = true;
+
+	// Espera antes de abrirla (deja ver el feedback del objeto, ej. "CALLING...").
+	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (ClampMin = "0"))
+	float AutoOpenDelay = 1.5f;
 	
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void RefreshRoomVisibility();
@@ -62,6 +70,13 @@ protected:
 	float RoomCameraBlendTime = 0.75f;
 
 	TWeakObjectPtr<ARoomCameraPivot> ActiveRoomPivot;
+
+	UFUNCTION()
+	void OnVictimDataDiscovered();
+
+	void OpenVictimFileAuto();
+
+	FTimerHandle AutoOpenTimer;
 
 UPROPERTY(EditDefaultsOnly, Category = "Camera")
 float CameraRotationStepDegrees = 45.f;

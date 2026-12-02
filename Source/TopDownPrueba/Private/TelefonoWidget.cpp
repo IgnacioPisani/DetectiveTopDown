@@ -97,7 +97,7 @@ void UTelefonoWidget::OnLlamar()
 			{
 				if (UVictimFileSubsystem* V = GI->GetSubsystem<UVictimFileSubsystem>())
 				{
-					V->SetVictimName(VictimNameToGive);
+					V->SetVictimPhoto(BrokenPickTexture);
 				}
 			}
 		}

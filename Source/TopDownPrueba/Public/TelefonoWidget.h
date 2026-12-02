@@ -53,6 +53,9 @@ protected:
 UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telefono|Victim")
 bool bGivesVictimName = true;
 
+	UPROPERTY(EditAnywhere, Category = "Lockpick|Break")
+	TObjectPtr<UTexture2D> BrokenPickTexture;
+
 UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Telefono|Victim", meta = (EditCondition = "bGivesVictimName"))
 FText VictimNameToGive;
 

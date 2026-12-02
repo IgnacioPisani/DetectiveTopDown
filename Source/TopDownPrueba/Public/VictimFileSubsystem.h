@@ -17,6 +17,10 @@ public:
 	// El widget se suscribe acá para refrescarse.
 	UPROPERTY(BlueprintAssignable, Category = "Victim")
 	FOnVictimDataChanged OnVictimDataChanged;
+	
+	// Se dispara solo cuando un dato cambió de verdad (descubrimiento nuevo).
+    UPROPERTY(BlueprintAssignable, Category = "Victim")
+    FOnVictimDataChanged OnVictimDataDiscovered;
 
 	// --- Para llamar desde el gameplay ---
 	UFUNCTION(BlueprintCallable, Category = "Victim")

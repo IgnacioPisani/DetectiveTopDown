@@ -3,20 +3,27 @@
 
 void UVictimFileSubsystem::SetVictimName(const FText& NewName)
 {
+	const bool bChanged = !VictimName.EqualTo(NewName);
 	VictimName = NewName;
 	OnVictimDataChanged.Broadcast();
+	if (bChanged && !NewName.IsEmpty()) OnVictimDataDiscovered.Broadcast();
 }
 
 void UVictimFileSubsystem::SetVictimAge(int32 NewAge)
 {
-	VictimAge = FMath::Max(-1, NewAge);
+	const int32 Clamped = FMath::Max(-1, NewAge);
+	const bool bChanged = VictimAge != Clamped;
+	VictimAge = Clamped;
 	OnVictimDataChanged.Broadcast();
+	if (bChanged && Clamped >= 0) OnVictimDataDiscovered.Broadcast();
 }
 
 void UVictimFileSubsystem::SetVictimPhoto(UTexture2D* NewPhoto)
 {
+	const bool bChanged = VictimPhoto != NewPhoto;
 	VictimPhoto = NewPhoto;
 	OnVictimDataChanged.Broadcast();
+	if (bChanged && NewPhoto) OnVictimDataDiscovered.Broadcast();
 }
 
 void UVictimFileSubsystem::ClearVictimData()
