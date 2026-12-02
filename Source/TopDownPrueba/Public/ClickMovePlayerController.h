@@ -12,6 +12,7 @@ class UInputAction;
 class UPickableComponent;
 class ACameraActor;
 class USoundBase;
+class ASceneCapture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhotoTaken, AActor*, Subject);
 // Arriba del archivo, antes de la clase:
@@ -212,14 +213,20 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	void PushFirstPersonCamera(ACameraActor* Camera);
 	void PushSubScene(TSubclassOf<APawn> PawnClass, AActor* EntryPoint);
 	void PushExamine(AActor* TargetActor);
-
+	void GrantVictimData(const UPickableComponent* Pickable);
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */
 	void PopFocus();
 private:
 	void EnterPhotoMode();
 	void TakePhoto();
 	void TickPhotoLook();
+	bool TryCaptureEvidence();
 
+	UFUNCTION()
+	void OnEvidenceCaptured(FName EvidenceId, int32 SlotIndex);
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASceneCapture2D> PhotoCaptureActor;
 	bool bPhotoMode = false;
 	float LastPhotoTime = -100.f;
 	FRotator PhotoRot;

@@ -23,6 +23,28 @@ class UPickableComponent : public UActorComponent
 public:
 	UPickableComponent();
 
+	// Al interactuar con este objeto, se habilita esta evidencia para fotografiar.
+	UPROPERTY(EditAnywhere, Category = "Evidence")
+	FName RequestEvidenceId;
+
+	UPROPERTY(EditAnywhere, Category = "Victim")
+	bool bGivesVictimName = false;
+
+	UPROPERTY(EditAnywhere, Category = "Victim", meta = (EditCondition = "bGivesVictimName"))
+	FText VictimName;
+
+	UPROPERTY(EditAnywhere, Category = "Victim")
+	bool bGivesVictimAge = false;
+
+	UPROPERTY(EditAnywhere, Category = "Victim", meta = (EditCondition = "bGivesVictimAge", ClampMin = "0"))
+	int32 VictimAge = 0;
+
+	UPROPERTY(EditAnywhere, Category = "Victim")
+	bool bGivesVictimPhoto = false;
+
+	UPROPERTY(EditAnywhere, Category = "Victim", meta = (EditCondition = "bGivesVictimPhoto"))
+	TObjectPtr<UTexture2D> VictimPhoto;
+	
 	/** Si está en false, el actor se comporta como no pickeable (ej: objeto ya usado). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction")
 	bool bIsPickable = true;

@@ -19,6 +19,11 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence", meta = (ClampMin = "1"))
+	int32 EvidenceSlotCount = 9;
+
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence", meta = (ClampMin = "0.01"))
+	float EvidenceDevelopTime = 1.5f;
 	// --- Datos desconocidos ---
 	UPROPERTY(EditAnywhere, Category = "Victim")
 	FText UnknownName = FText::FromString(TEXT("???"));
@@ -75,6 +80,20 @@ private:
 		bool bActive = false;
 	};
 
+	UFUNCTION()
+	void RefreshEvidence();
+	void TickEvidence(float DeltaTime);
+
+	struct FEvidenceAnim
+	{
+		bool bShown = false;
+		float T = 1.f;
+	};
+
+	TArray<TObjectPtr<UImage>> EvidenceImages;
+	TArray<TObjectPtr<UTextBlock>> EvidenceLabels;
+	TArray<FEvidenceAnim> EvidenceAnims;
+	
 	void StartTyping(FTypewriter& T, UTextBlock* Block, const FText& NewText);
 	void TickTyping(FTypewriter& T, UTextBlock* Block, float DeltaTime);
 

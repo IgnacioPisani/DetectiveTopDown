@@ -2,6 +2,14 @@
 
 #include "AIController.h"
 #include "NavigationSystem.h"
+#include "VictimFileSubsystem.h"
+#include "EvidenceSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "EvidenceSubsystem.h"
+#include "EvidenceComponent.h"
+#include "Engine/SceneCapture2D.h"
+#include "Components/SceneCaptureComponent2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
 #include "Blueprint/UserWidget.h"
 #include "Camera/CameraActor.h"
@@ -80,6 +88,30 @@ void AClickMovePlayerController::RefreshRoomVisibility()
 	}
 }
 
+void AClickMovePlayerController::GrantVictimData(const UPickableComponent* Pickable)
+{
+	if (!Pickable) return;
+
+	// Habilita una evidencia para fotografiar.
+	if (!Pickable->RequestEvidenceId.IsNone())
+	{
+		if (UEvidenceSubsystem* Ev = GetGameInstance()->GetSubsystem<UEvidenceSubsystem>())
+		{
+			Ev->RequestEvidence(Pickable->RequestEvidenceId);
+		}
+	}
+
+	// Datos de la víctima.
+	if (!Pickable->bGivesVictimName && !Pickable->bGivesVictimAge && !Pickable->bGivesVictimPhoto) return;
+
+	if (UVictimFileSubsystem* V = GetGameInstance()->GetSubsystem<UVictimFileSubsystem>())
+	{
+		if (Pickable->bGivesVictimName)  V->SetVictimName(Pickable->VictimName);
+		if (Pickable->bGivesVictimAge)   V->SetVictimAge(Pickable->VictimAge);
+		if (Pickable->bGivesVictimPhoto) V->SetVictimPhoto(Pickable->VictimPhoto);
+	}
+}
+
 void AClickMovePlayerController::SnapRoomPivotToPawn()
 {
 	ARoomCameraPivot* Pivot = ActiveRoomPivot.Get();
@@ -129,6 +161,10 @@ if (APawn* ControlledPawn = GetPawn())
 	if (UVictimFileSubsystem* V = GetGameInstance()->GetSubsystem<UVictimFileSubsystem>())
 	{
 		V->OnVictimDataDiscovered.AddUniqueDynamic(this, &AClickMovePlayerController::OnVictimDataDiscovered);
+	}
+	if (UEvidenceSubsystem* Ev = GetGameInstance()->GetSubsystem<UEvidenceSubsystem>())
+	{
+		Ev->OnEvidenceCaptured.AddUniqueDynamic(this, &AClickMovePlayerController::OnEvidenceCaptured);
 	}
 }
 
@@ -261,7 +297,11 @@ void AClickMovePlayerController::ExitPhotoMode()
 		PhotoCameraActor->Destroy();
 		PhotoCameraActor = nullptr;
 	}
-
+	if (PhotoCaptureActor)
+	{
+		PhotoCaptureActor->Destroy();
+		PhotoCaptureActor = nullptr;
+	}
 	bShowMouseCursor = true;
 	SetInputMode(FInputModeGameOnly());
 	ReleaseMouseCapture();
@@ -314,6 +354,7 @@ void AClickMovePlayerController::TakePhoto()
 	{
 		HUD->PlayShotImage();
 	}
+	TryCaptureEvidence();
 	// Flash + sonido.
 	if (PlayerCameraManager)
 	{
@@ -709,6 +750,8 @@ void AClickMovePlayerController::ReleaseMouseCapture()
 
 void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPickableComponent* Pickable)
 {
+	GrantVictimData(Pickable);
+
 	switch (Pickable->Mode)
 	{
 	case EInteractionMode::ShowUI:
@@ -954,4 +997,105 @@ void AClickMovePlayerController::PopFocus()
 EInteractionMode AClickMovePlayerController::GetCurrentMode() const
 {
 	return FocusStack.Num() > 0 ? FocusStack.Last().Mode : EInteractionMode::None;
+}
+
+void AClickMovePlayerController::OnEvidenceCaptured(FName EvidenceId, int32 SlotIndex)
+{
+	// Reutiliza la apertura automática de la ficha.
+	OnVictimDataDiscovered();
+}
+
+bool AClickMovePlayerController::TryCaptureEvidence()
+{
+	UWorld* World = GetWorld();
+	UEvidenceSubsystem* Ev = GetGameInstance() ? GetGameInstance()->GetSubsystem<UEvidenceSubsystem>() : nullptr;
+	if (!World || !Ev || !PhotoCameraActor)
+	{
+		return false;
+	}
+
+	const FVector CamLoc = PhotoCameraActor->GetActorLocation();
+	const FVector CamFwd = PhotoRot.Vector();
+
+	// 1) Evidencia pedida, dentro del cono, visible y sin nada tapándola. Gana la más centrada.
+	UEvidenceComponent* Best = nullptr;
+	float BestAngle = TNumericLimits<float>::Max();
+
+	for (TObjectIterator<UEvidenceComponent> It; It; ++It)
+	{
+		UEvidenceComponent* C = *It;
+		AActor* EvOwner = IsValid(C) ? C->GetOwner() : nullptr;
+		if (!EvOwner || C->GetWorld() != World || EvOwner->IsHidden()) continue;
+		if (!Ev->CanCapture(C->EvidenceId)) continue;
+
+		FBox Box = EvOwner->GetComponentsBoundingBox();
+		const FVector Target = Box.IsValid ? Box.GetCenter() : EvOwner->GetActorLocation();
+
+		const FVector ToTarget = Target - CamLoc;
+		const float Dist = ToTarget.Size();
+		if (Dist < KINDA_SMALL_NUMBER || Dist > C->MaxDistance) continue;
+
+		const float Angle = FMath::RadiansToDegrees(FMath::Acos(FVector::DotProduct(CamFwd, ToTarget / Dist)));
+		if (Angle > C->MaxAngle || Angle >= BestAngle) continue;
+
+		FCollisionQueryParams Query;
+		Query.AddIgnoredActor(GetPawn());
+		Query.AddIgnoredActor(PhotoCameraActor);
+		Query.AddIgnoredActor(EvOwner);
+
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, CamLoc, Target, ECC_Visibility, Query))
+		{
+			continue; // hay algo en el medio
+		}
+
+		Best = C;
+		BestAngle = Angle;
+	}
+
+	if (!Best)
+	{
+		return false;
+	}
+
+	const int32 Slot = Ev->ResolveSlot(Best->SlotIndex);
+	UTextureRenderTarget2D* RT = (Slot != INDEX_NONE) ? Ev->GetOrCreateRenderTarget(Slot) : nullptr;
+	if (!RT)
+	{
+		return false;
+	}
+
+	// 2) Cámara de captura (se crea una vez por sesión de foto).
+	if (!PhotoCaptureActor)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		PhotoCaptureActor = World->SpawnActor<ASceneCapture2D>(CamLoc, PhotoRot, Params);
+		if (!PhotoCaptureActor) return false;
+
+		USceneCaptureComponent2D* Setup = PhotoCaptureActor->GetCaptureComponent2D();
+		Setup->bCaptureEveryFrame = false;
+		Setup->bCaptureOnMovement = false;
+		Setup->bAlwaysPersistRenderingState = true;
+		Setup->CaptureSource = ESceneCaptureSource::SCS_FinalColorLDR;
+	}
+
+	// La textura es cuadrada: usamos el FOV vertical de la cámara del jugador
+	// para que la foto muestre el mismo alto que se ve en pantalla.
+	int32 VX = 0, VY = 0;
+	GetViewportSize(VX, VY);
+	const float Aspect = (VY > 0) ? static_cast<float>(VX) / VY : 16.f / 9.f;
+	const float VFov = FMath::RadiansToDegrees(
+		2.f * FMath::Atan(FMath::Tan(FMath::DegreesToRadians(PhotoFOV) * 0.5f) / Aspect));
+
+	PhotoCaptureActor->SetActorLocationAndRotation(CamLoc, PhotoRot);
+
+	USceneCaptureComponent2D* Cap = PhotoCaptureActor->GetCaptureComponent2D();
+	Cap->TextureTarget = RT;
+	Cap->FOVAngle = VFov;
+	Cap->CaptureScene();
+
+	// 3) Guardar.
+	Ev->CommitEvidence(Best->EvidenceId, Best->Title, Slot);
+	return true;
 }

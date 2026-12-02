@@ -1,12 +1,16 @@
 #include "VictimProfileWidget.h"
+
+#include "EvidenceSubsystem.h"
 #include "VictimFileSubsystem.h"
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
 #include "Engine/GameInstance.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundBase.h"
 
+class UEvidenceSubsystem;
 void UVictimProfileWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
@@ -21,8 +25,24 @@ void UVictimProfileWidget::NativeConstruct()
 		{
 			Data->OnVictimDataChanged.AddUniqueDynamic(this, &UVictimProfileWidget::RefreshFromData);
 		}
+
+		if (UEvidenceSubsystem* Ev = GI->GetSubsystem<UEvidenceSubsystem>())
+		{
+			Ev->OnEvidenceChanged.AddUniqueDynamic(this, &UVictimProfileWidget::RefreshEvidence);
+		}
 	}
 
+	EvidenceImages.Reset();
+	EvidenceLabels.Reset();
+	for (int32 i = 0; i < EvidenceSlotCount; ++i)
+	{
+		EvidenceImages.Add(Cast<UImage>(GetWidgetFromName(FName(*FString::Printf(TEXT("Image_Evidence_%d"), i)))));
+		EvidenceLabels.Add(Cast<UTextBlock>(GetWidgetFromName(FName(*FString::Printf(TEXT("Text_Evidence_%d"), i)))));
+	}
+	EvidenceAnims.Reset();
+	EvidenceAnims.SetNum(EvidenceSlotCount);
+
+	RefreshEvidence();
 	RefreshFromData();
 }
 
@@ -276,4 +296,70 @@ void UVictimProfileWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	TickTyping(NameTyper, TextBlock_Name, InDeltaTime);
 	TickTyping(AgeTyper, TextBlock_Age, InDeltaTime);
 	TickPhoto(InDeltaTime);
+	TickEvidence(InDeltaTime);
+}
+
+void UVictimProfileWidget::RefreshEvidence()
+{
+	UGameInstance* GI = GetGameInstance();
+	UEvidenceSubsystem* Ev = GI ? GI->GetSubsystem<UEvidenceSubsystem>() : nullptr;
+	if (!Ev) return;
+
+	const TArray<FEvidenceSlot>& Slots = Ev->GetSlots();
+
+	for (int32 i = 0; i < EvidenceImages.Num(); ++i)
+	{
+		UImage* Img = EvidenceImages[i];
+		UTextBlock* Label = EvidenceLabels.IsValidIndex(i) ? EvidenceLabels[i].Get() : nullptr;
+		FEvidenceAnim& A = EvidenceAnims[i];
+
+		if (!Slots.IsValidIndex(i) || !Slots[i].bCaptured)
+		{
+			A.bShown = false;
+			if (Img) Img->SetVisibility(ESlateVisibility::Hidden);
+			if (Label) Label->SetText(FText::GetEmpty());
+			continue;
+		}
+
+		if (A.bShown) continue; // ya mostrada, no se toca
+
+		A.bShown = true;
+		if (Label) Label->SetText(Slots[i].Title);
+
+		if (Img)
+		{
+			Img->SetBrushResourceObject(Slots[i].Image);
+			Img->SetVisibility(ESlateVisibility::HitTestInvisible);
+
+			if (!Slots[i].bSeen)
+			{
+				// Primera vez: se "revela".
+				A.T = 0.f;
+				Img->SetRenderOpacity(0.f);
+				Img->SetColorAndOpacity(PhotoDevelopStartColor);
+				Ev->MarkEvidenceSeen(i);
+			}
+			else
+			{
+				A.T = 1.f;
+				Img->SetRenderOpacity(1.f);
+				Img->SetColorAndOpacity(FLinearColor::White);
+			}
+		}
+	}
+}
+
+void UVictimProfileWidget::TickEvidence(float DeltaTime)
+{
+	for (int32 i = 0; i < EvidenceAnims.Num(); ++i)
+	{
+		FEvidenceAnim& A = EvidenceAnims[i];
+		UImage* Img = EvidenceImages.IsValidIndex(i) ? EvidenceImages[i].Get() : nullptr;
+		if (!Img || !A.bShown || A.T >= 1.f) continue;
+
+		A.T = FMath::Min(1.f, A.T + DeltaTime / EvidenceDevelopTime);
+		const float S = FMath::InterpEaseOut(0.f, 1.f, A.T, 2.f);
+		Img->SetRenderOpacity(S);
+		Img->SetColorAndOpacity(FMath::Lerp(PhotoDevelopStartColor, FLinearColor::White, S));
+	}
 }
