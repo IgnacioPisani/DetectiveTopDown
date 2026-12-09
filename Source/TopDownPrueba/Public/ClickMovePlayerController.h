@@ -37,6 +37,18 @@ public:
 
 	void ToggleVictimFile();
 
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05"))
+	float PhotoZoomTime = 0.35f;
+
+	// Fracción del Ortho Width al final del zoom (menor = más cerca).
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float PhotoZoomOrthoFactor = 0.3f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition")
+	float PhotoStartFOV = 100.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05"))
+	float PhotoSettleTime = 0.25f;
 	// Abrir la ficha sola al descubrir un dato nuevo.
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	bool bAutoOpenVictimFile = true;
@@ -92,6 +104,9 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Photo")
 	float PhotoLookSpeed = 0.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoInitialOrthoWidth = 0.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Photo")
 	float PhotoMinPitch = -50.f;
@@ -221,7 +236,12 @@ private:
 	void TakePhoto();
 	void TickPhotoLook();
 	bool TryCaptureEvidence();
+	enum class EPhotoTrans : uint8 { None, ZoomIn, Settle, ZoomOut };
+	EPhotoTrans PhotoTrans = EPhotoTrans::None;
+	float PhotoTransT = 0.f;
 
+	void TickPhotoTransition(float DeltaTime);
+	void CutToPhotoCamera();
 	UFUNCTION()
 	void OnEvidenceCaptured(FName EvidenceId, int32 SlotIndex);
 

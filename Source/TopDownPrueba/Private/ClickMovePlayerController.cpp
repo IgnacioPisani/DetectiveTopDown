@@ -5,7 +5,6 @@
 #include "VictimFileSubsystem.h"
 #include "EvidenceSubsystem.h"
 #include "Engine/GameInstance.h"
-#include "EvidenceSubsystem.h"
 #include "EvidenceComponent.h"
 #include "Engine/SceneCapture2D.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -17,6 +16,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "PhotoHUDWidget.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "RoomCameraPivot.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
@@ -24,9 +24,6 @@
 #include "Sound/SoundBase.h"
 #include "PickableComponent.h"
 #include "SubSceneFirstPersonPawn.h"
-#include "VictimFileSubsystem.h"
-
-class UVictimFileSubsystem;
 
 AClickMovePlayerController::AClickMovePlayerController()
 {
@@ -41,6 +38,12 @@ void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 		return;
 	}
 
+	
+	if (PhotoTrans == EPhotoTrans::ZoomOut)
+	{
+		PhotoTrans = EPhotoTrans::None;
+		PhotoInitialOrthoWidth = 0.f;
+	}
 	TWeakObjectPtr<ARoomCameraPivot> OldPivot = ActiveRoomPivot;
 
 	ActiveRoomPivot = Pivot;
@@ -150,14 +153,14 @@ void AClickMovePlayerController::BeginPlay()
 	SetInputMode(FInputModeGameOnly());
 
 	ReleaseMouseCapture();   // <-- top-down empieza SIN captura forzada
-if (APawn* ControlledPawn = GetPawn())
-{
-	if (USpringArmComponent* Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>())
+	if (APawn* ControlledPawn = GetPawn())
 	{
-		CachedCameraBoom = Boom;
-		TargetCameraYaw = Boom->GetRelativeRotation().Yaw;
+		if (USpringArmComponent* Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>())
+		{
+			CachedCameraBoom = Boom;
+			TargetCameraYaw = Boom->GetRelativeRotation().Yaw;
+		}
 	}
-}
 	if (UVictimFileSubsystem* V = GetGameInstance()->GetSubsystem<UVictimFileSubsystem>())
 	{
 		V->OnVictimDataDiscovered.AddUniqueDynamic(this, &AClickMovePlayerController::OnVictimDataDiscovered);
@@ -167,7 +170,6 @@ if (APawn* ControlledPawn = GetPawn())
 		Ev->OnEvidenceCaptured.AddUniqueDynamic(this, &AClickMovePlayerController::OnEvidenceCaptured);
 	}
 }
-
 
 void AClickMovePlayerController::SetupInputComponent()
 {
@@ -244,14 +246,65 @@ void AClickMovePlayerController::EnterPhotoMode()
 
 	bPhotoMode = true;
 	OnPhotoModeChanged.Broadcast(true);
-	LastPhotoTime = GetWorld()->GetTimeSeconds() - PhotoCooldown + 0.2f; // pequeña espera antes de la primera foto
-
-	P->SetActorHiddenInGame(true);
-	SetViewTargetWithBlend(PhotoCameraActor, 0.f);
 
 	bShowMouseCursor = false;
 	SetInputMode(FInputModeGameOnly());
 	ApplyPersistentMouseCapture();
+
+	// El personaje sigue visible durante el zoom; el corte ocurre al final.
+	PhotoTransT = 0.f;
+
+	ARoomCameraPivot* Pivot = ActiveRoomPivot.Get();
+	UCameraComponent* PivotCam = Pivot ? Pivot->GetCamera() : nullptr;
+
+	if (!Pivot || !PivotCam || PhotoZoomTime <= KINDA_SMALL_NUMBER)
+	{
+		PhotoTrans = EPhotoTrans::ZoomIn;
+		CutToPhotoCamera();
+		return;
+	}
+
+	// Si veníamos interrumpiendo un ZoomOut previo, conservamos el PhotoInitialOrthoWidth original;
+	// si no, leemos el OrthoWidth actual de la cámara de la habitación.
+	if (PhotoTrans != EPhotoTrans::ZoomOut || PhotoInitialOrthoWidth <= 0.f)
+	{
+		PhotoInitialOrthoWidth = PivotCam->OrthoWidth;
+	}
+
+	PhotoTrans = EPhotoTrans::ZoomIn;
+}
+
+void AClickMovePlayerController::CutToPhotoCamera()
+{
+	if (!PhotoCameraActor)
+	{
+		return;
+	}
+
+	// Devolvemos el pivote a su zoom normal (ya no se ve).
+	if (ARoomCameraPivot* Pivot = ActiveRoomPivot.Get())
+	{
+		if (UCameraComponent* PC = Pivot->GetCamera())
+		{
+			if (PhotoInitialOrthoWidth > 0.f)
+			{
+				PC->SetOrthoWidth(PhotoInitialOrthoWidth);
+			}
+		}
+	}
+
+	if (APawn* P = GetPawn())
+	{
+		P->SetActorHiddenInGame(true);
+	}
+
+	PhotoCameraActor->GetCameraComponent()->SetFieldOfView(PhotoStartFOV);
+	SetViewTargetWithBlend(PhotoCameraActor, 0.f);
+
+	if (PlayerCameraManager)
+	{
+		PlayerCameraManager->StartCameraFade(0.7f, 0.f, 0.2f, FLinearColor::Black, false, false);
+	}
 
 	if (PhotoHUDClass && !PhotoHUD)
 	{
@@ -260,6 +313,81 @@ void AClickMovePlayerController::EnterPhotoMode()
 		{
 			PhotoHUD->AddToViewport(10);
 		}
+	}
+
+	LastPhotoTime = GetWorld()->GetTimeSeconds() - PhotoCooldown + 0.2f;
+	PhotoTransT = 0.f;
+	PhotoTrans = EPhotoTrans::Settle;
+}
+
+void AClickMovePlayerController::TickPhotoTransition(float DeltaTime)
+{
+	if (PhotoTrans == EPhotoTrans::None)
+	{
+		return;
+	}
+
+	PhotoTransT += DeltaTime;
+
+	ARoomCameraPivot* Pivot = ActiveRoomPivot.Get();
+	UCameraComponent* PivotCam = Pivot ? Pivot->GetCamera() : nullptr;
+
+	switch (PhotoTrans)
+	{
+	case EPhotoTrans::ZoomIn:
+	{
+		const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
+		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
+		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+		{
+			const float Eased = A * A; // acelera hacia el final
+			PivotCam->SetOrthoWidth(FMath::Lerp(PhotoInitialOrthoWidth, PhotoInitialOrthoWidth * PhotoZoomOrthoFactor, Eased));
+		}
+		if (A >= 1.f)
+		{
+			CutToPhotoCamera();
+		}
+		break;
+	}
+
+	case EPhotoTrans::Settle:
+	{
+		const float Duration = FMath::Max(PhotoSettleTime, KINDA_SMALL_NUMBER);
+		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
+		if (PhotoCameraActor)
+		{
+			PhotoCameraActor->GetCameraComponent()->SetFieldOfView(
+				FMath::InterpEaseOut(PhotoStartFOV, PhotoFOV, A, 2.f));
+		}
+		if (A >= 1.f)
+		{
+			PhotoTrans = EPhotoTrans::None;
+		}
+		break;
+	}
+
+	case EPhotoTrans::ZoomOut:
+	{
+		const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
+		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
+		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+		{
+			PivotCam->SetOrthoWidth(FMath::InterpEaseOut(PhotoInitialOrthoWidth * PhotoZoomOrthoFactor, PhotoInitialOrthoWidth, A, 2.f));
+		}
+		if (A >= 1.f)
+		{
+			if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+			{
+				PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
+			}
+			PhotoInitialOrthoWidth = 0.f;
+			PhotoTrans = EPhotoTrans::None;
+		}
+		break;
+	}
+
+	default:
+		break;
 	}
 }
 
@@ -271,6 +399,9 @@ void AClickMovePlayerController::ExitPhotoMode()
 	}
 	bPhotoMode = false;
 	OnPhotoModeChanged.Broadcast(false);
+
+	const bool bNeverCut = (PhotoTrans == EPhotoTrans::ZoomIn);
+
 	if (PhotoHUD)
 	{
 		PhotoHUD->RemoveFromParent();
@@ -283,13 +414,52 @@ void AClickMovePlayerController::ExitPhotoMode()
 		P->SetActorHiddenInGame(false);
 	}
 
-	if (ActiveRoomPivot.IsValid())
+	ARoomCameraPivot* Pivot = ActiveRoomPivot.Get();
+	UCameraComponent* PivotCam = Pivot ? Pivot->GetCamera() : nullptr;
+
+	if (bNeverCut)
 	{
-		SetViewTargetWithBlend(ActiveRoomPivot.Get(), 0.f);
+		// Soltó durante el zoom: seguimos en la vista del pivote, solo restauramos el zoom.
+		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+		{
+			PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
+		}
+		PhotoInitialOrthoWidth = 0.f;
+		PhotoTrans = EPhotoTrans::None;
 	}
-	else if (P)
+	else
 	{
-		SetViewTargetWithBlend(P, 0.f);
+		if (Pivot)
+		{
+			SetViewTargetWithBlend(Pivot, 0.f);
+			if (PivotCam && PhotoInitialOrthoWidth > 0.f && PhotoZoomTime > KINDA_SMALL_NUMBER)
+			{
+				// Arranca cerrado y se abre hasta el ancho normal.
+				PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth * PhotoZoomOrthoFactor);
+				PhotoTransT = 0.f;
+				PhotoTrans = EPhotoTrans::ZoomOut;
+			}
+			else
+			{
+				if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+				{
+					PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
+				}
+				PhotoInitialOrthoWidth = 0.f;
+				PhotoTrans = EPhotoTrans::None;
+			}
+		}
+		else if (P)
+		{
+			SetViewTargetWithBlend(P, 0.f);
+			PhotoInitialOrthoWidth = 0.f;
+			PhotoTrans = EPhotoTrans::None;
+		}
+
+		if (PlayerCameraManager)
+		{
+			PlayerCameraManager->StartCameraFade(0.7f, 0.f, 0.2f, FLinearColor::Black, false, false);
+		}
 	}
 
 	if (PhotoCameraActor)
@@ -302,10 +472,12 @@ void AClickMovePlayerController::ExitPhotoMode()
 		PhotoCaptureActor->Destroy();
 		PhotoCaptureActor = nullptr;
 	}
+
 	bShowMouseCursor = true;
 	SetInputMode(FInputModeGameOnly());
 	ReleaseMouseCapture();
 }
+
 
 void AClickMovePlayerController::TickPhotoLook()
 {
@@ -324,11 +496,10 @@ void AClickMovePlayerController::TickPhotoLook()
 
 void AClickMovePlayerController::TakePhoto()
 {
-	if (!bPhotoMode || !PhotoCameraActor || !GetWorld())
+	if (!bPhotoMode || PhotoTrans == EPhotoTrans::ZoomIn || !PhotoCameraActor || !GetWorld())
 	{
 		return;
 	}
-
 	const float Now = GetWorld()->GetTimeSeconds();
 	if (Now - LastPhotoTime < PhotoCooldown)
 	{
@@ -368,7 +539,6 @@ void AClickMovePlayerController::TakePhoto()
 	OnPhotoTaken.Broadcast(Subject);
 }
 
-
 void AClickMovePlayerController::OnRotateCameraLeft()
 {
 	if (bPhotoMode) return;
@@ -378,6 +548,7 @@ void AClickMovePlayerController::OnRotateCameraLeft()
 
 void AClickMovePlayerController::OnRotateCameraRight()
 {
+	if (bPhotoMode) return;
 	UE_LOG(LogTemp, Warning, TEXT("OnRotateCameraRight llamado"));
 	RotateCameraStep(CameraRotationStepDegrees);
 }
@@ -447,6 +618,7 @@ void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
 	TargetCameraYaw = FMath::UnwindDegrees(TargetCameraYaw + DeltaYaw);
 	UE_LOG(LogTemp, Warning, TEXT("RotateCameraStep: nuevo TargetCameraYaw=%f"), TargetCameraYaw);
 }
+
 // ------------------------------------------------------------------------
 // Input handlers
 // ------------------------------------------------------------------------
@@ -454,16 +626,20 @@ void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
 void AClickMovePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	TickPhotoTransition(DeltaTime);
+
 	if (bPhotoMode)
 	{
-		// Red de seguridad: si se perdió el evento de soltar, salimos igual.
 		if (!IsInputKeyDown(EKeys::RightMouseButton))
 		{
 			ExitPhotoMode();
 		}
 		else
 		{
-			TickPhotoLook();
+			if (PhotoTrans != EPhotoTrans::ZoomIn)
+			{
+				TickPhotoLook(); // no se mira hasta que ya estás en la cámara
+			}
 			return;
 		}
 	}
@@ -521,7 +697,6 @@ void AClickMovePlayerController::ClearPendingPickable()
 	PendingPickableActor = nullptr;
 	PendingPickableComponent = nullptr;
 }
-
 
 void AClickMovePlayerController::OnInputStarted()
 {
@@ -630,7 +805,6 @@ void AClickMovePlayerController::OnClickPressed()
 		return;
 	}
 
-
 	if (UPickableComponent* Pickable = Hit.GetActor()->FindComponentByClass<UPickableComponent>())
 	{
 		if (Pickable->bIsPickable)
@@ -643,7 +817,6 @@ void AClickMovePlayerController::OnClickPressed()
 			{
 				bIsDraggingExamine = true;
 				UE_LOG(LogTemp, Warning, TEXT("Entered Examine + forced dragging=true"));
-
 			}
 			return;
 		}
@@ -884,11 +1057,6 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 	Possess(NewPawn);
 	SetViewTargetWithBlend(NewPawn, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
 
-	//SetInputMode(FInputModeGameOnly());
-	//ApplyPersistentMouseCapture();   // <-- agregar esta línea acá
-
-	//bShowMouseCursor = true; // seguimos necesitando el cursor para clickear objetos en la sub-escena
-
 	FocusStack.Add(Layer);
 }
 
@@ -908,7 +1076,7 @@ void AClickMovePlayerController::PushExamine(AActor* TargetActor)
 	// Lo movemos al centro de la pantalla, delante de la cámara actual.
 	if (ASubSceneFirstPersonPawn* FPPawn = Cast<ASubSceneFirstPersonPawn>(GetPawn()))
 	{
-		FPPawn->ResetLookToEntry();   // <-- agregado: vuelve al ángulo con el que entraste
+		FPPawn->ResetLookToEntry();
 
 		const UPickableComponent* Pickable = TargetActor->FindComponentByClass<UPickableComponent>();
 		const float Distance = Pickable ? Pickable->ExamineDistance : 150.f;
@@ -925,6 +1093,7 @@ void AClickMovePlayerController::PushExamine(AActor* TargetActor)
 
 	FocusStack.Add(Layer);
 }
+
 void AClickMovePlayerController::PopFocus()
 {
 	if (FocusStack.Num() == 0)

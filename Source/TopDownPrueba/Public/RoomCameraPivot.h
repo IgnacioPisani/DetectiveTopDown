@@ -29,6 +29,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Room", meta = (EditCondition = "bFollowPawn"))
 	float FollowSpeed = 6.f;
 
+UCameraComponent* GetCamera() const { return Camera; }
 protected:
 	virtual void BeginPlay() override;
 
