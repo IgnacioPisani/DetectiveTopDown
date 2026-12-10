@@ -239,7 +239,11 @@ private:
 	enum class EPhotoTrans : uint8 { None, ZoomIn, Settle, ZoomOut };
 	EPhotoTrans PhotoTrans = EPhotoTrans::None;
 	float PhotoTransT = 0.f;
+	FVector PhotoInitialPivotLoc = FVector::ZeroVector;
+	FVector PhotoFocusOffset = FVector::ZeroVector; // del centro de la vista al personaje, en el plano de la cámara
 
+	// Factor 1 = zoom normal, PhotoZoomOrthoFactor = zoom cerrado. Ajusta ortho width y posición del pivote.
+	void SetPhotoZoom(ARoomCameraPivot* Pivot, float Factor);
 	void TickPhotoTransition(float DeltaTime);
 	void CutToPhotoCamera();
 	UFUNCTION()

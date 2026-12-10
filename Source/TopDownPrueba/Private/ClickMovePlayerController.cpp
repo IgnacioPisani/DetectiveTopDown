@@ -31,6 +31,19 @@ AClickMovePlayerController::AClickMovePlayerController()
 	DefaultMouseCursor = EMouseCursor::Default;
 }
 
+void AClickMovePlayerController::SetPhotoZoom(ARoomCameraPivot* Pivot, float Factor)
+{
+	UCameraComponent* Cam = Pivot ? Pivot->GetCamera() : nullptr;
+	if (!Cam || PhotoInitialOrthoWidth <= 0.f)
+	{
+		return;
+	}
+
+	Cam->SetOrthoWidth(PhotoInitialOrthoWidth * Factor);
+	// Mantiene al personaje fijo en pantalla mientras cambia el zoom.
+	Pivot->SetActorLocation(PhotoInitialPivotLoc + PhotoFocusOffset * (1.f - Factor));
+}
+
 void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 {
 	if (!Pivot || ActiveRoomPivot.Get() == Pivot)
@@ -38,12 +51,14 @@ void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 		return;
 	}
 
-	
+	// Si había un zoom out en curso, restauramos el pivote viejo ANTES de cambiar de habitación.
 	if (PhotoTrans == EPhotoTrans::ZoomOut)
 	{
+		SetPhotoZoom(ActiveRoomPivot.Get(), 1.f);
 		PhotoTrans = EPhotoTrans::None;
 		PhotoInitialOrthoWidth = 0.f;
 	}
+
 	TWeakObjectPtr<ARoomCameraPivot> OldPivot = ActiveRoomPivot;
 
 	ActiveRoomPivot = Pivot;
@@ -269,8 +284,14 @@ void AClickMovePlayerController::EnterPhotoMode()
 	if (PhotoTrans != EPhotoTrans::ZoomOut || PhotoInitialOrthoWidth <= 0.f)
 	{
 		PhotoInitialOrthoWidth = PivotCam->OrthoWidth;
-	}
+		PhotoInitialPivotLoc = Pivot->GetActorLocation();
 
+		// Vector del centro de la vista al personaje, proyectado al plano de la cámara.
+		const FVector ToPawn = P->GetActorLocation() - PivotCam->GetComponentLocation();
+		const FVector Right = PivotCam->GetRightVector();
+		const FVector Up = PivotCam->GetUpVector();
+		PhotoFocusOffset = Right * FVector::DotProduct(ToPawn, Right) + Up * FVector::DotProduct(ToPawn, Up);
+	}
 	PhotoTrans = EPhotoTrans::ZoomIn;
 }
 
@@ -281,17 +302,8 @@ void AClickMovePlayerController::CutToPhotoCamera()
 		return;
 	}
 
-	// Devolvemos el pivote a su zoom normal (ya no se ve).
-	if (ARoomCameraPivot* Pivot = ActiveRoomPivot.Get())
-	{
-		if (UCameraComponent* PC = Pivot->GetCamera())
-		{
-			if (PhotoInitialOrthoWidth > 0.f)
-			{
-				PC->SetOrthoWidth(PhotoInitialOrthoWidth);
-			}
-		}
-	}
+	// Devolvemos el pivote a su zoom y posición normales (ya no se ve).
+	SetPhotoZoom(ActiveRoomPivot.Get(), 1.f);
 
 	if (APawn* P = GetPawn())
 	{
@@ -335,56 +347,53 @@ void AClickMovePlayerController::TickPhotoTransition(float DeltaTime)
 	switch (PhotoTrans)
 	{
 	case EPhotoTrans::ZoomIn:
-	{
-		const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
-		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
-		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
 		{
-			const float Eased = A * A; // acelera hacia el final
-			PivotCam->SetOrthoWidth(FMath::Lerp(PhotoInitialOrthoWidth, PhotoInitialOrthoWidth * PhotoZoomOrthoFactor, Eased));
-		}
-		if (A >= 1.f)
-		{
-			CutToPhotoCamera();
-		}
-		break;
-	}
-
-	case EPhotoTrans::Settle:
-	{
-		const float Duration = FMath::Max(PhotoSettleTime, KINDA_SMALL_NUMBER);
-		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
-		if (PhotoCameraActor)
-		{
-			PhotoCameraActor->GetCameraComponent()->SetFieldOfView(
-				FMath::InterpEaseOut(PhotoStartFOV, PhotoFOV, A, 2.f));
-		}
-		if (A >= 1.f)
-		{
-			PhotoTrans = EPhotoTrans::None;
-		}
-		break;
-	}
-
-	case EPhotoTrans::ZoomOut:
-	{
-		const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
-		const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
-		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
-		{
-			PivotCam->SetOrthoWidth(FMath::InterpEaseOut(PhotoInitialOrthoWidth * PhotoZoomOrthoFactor, PhotoInitialOrthoWidth, A, 2.f));
-		}
-		if (A >= 1.f)
-		{
+			const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
+			const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
 			if (PivotCam && PhotoInitialOrthoWidth > 0.f)
 			{
-				PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
+				const float Eased = A * A; // acelera hacia el final
+				SetPhotoZoom(Pivot, FMath::Lerp(1.f, PhotoZoomOrthoFactor, Eased));
 			}
-			PhotoInitialOrthoWidth = 0.f;
-			PhotoTrans = EPhotoTrans::None;
+			if (A >= 1.f)
+			{
+				CutToPhotoCamera();
+			}
+			break;
 		}
-		break;
-	}
+
+	case EPhotoTrans::Settle:
+		{
+			const float Duration = FMath::Max(PhotoSettleTime, KINDA_SMALL_NUMBER);
+			const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
+			if (PhotoCameraActor)
+			{
+				PhotoCameraActor->GetCameraComponent()->SetFieldOfView(
+					FMath::InterpEaseOut(PhotoStartFOV, PhotoFOV, A, 2.f));
+			}
+			if (A >= 1.f)
+			{
+				PhotoTrans = EPhotoTrans::None;
+			}
+			break;
+		}
+
+	case EPhotoTrans::ZoomOut:
+		{
+			const float Duration = FMath::Max(PhotoZoomTime, KINDA_SMALL_NUMBER);
+			const float A = FMath::Clamp(PhotoTransT / Duration, 0.f, 1.f);
+			if (PivotCam && PhotoInitialOrthoWidth > 0.f)
+			{
+				SetPhotoZoom(Pivot, FMath::InterpEaseOut(PhotoZoomOrthoFactor, 1.f, A, 2.f));
+			}
+			if (A >= 1.f)
+			{
+				SetPhotoZoom(Pivot, 1.f);
+				PhotoInitialOrthoWidth = 0.f;
+				PhotoTrans = EPhotoTrans::None;
+			}
+			break;
+		}
 
 	default:
 		break;
@@ -420,10 +429,7 @@ void AClickMovePlayerController::ExitPhotoMode()
 	if (bNeverCut)
 	{
 		// Soltó durante el zoom: seguimos en la vista del pivote, solo restauramos el zoom.
-		if (PivotCam && PhotoInitialOrthoWidth > 0.f)
-		{
-			PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
-		}
+		SetPhotoZoom(Pivot, 1.f);
 		PhotoInitialOrthoWidth = 0.f;
 		PhotoTrans = EPhotoTrans::None;
 	}
@@ -435,16 +441,13 @@ void AClickMovePlayerController::ExitPhotoMode()
 			if (PivotCam && PhotoInitialOrthoWidth > 0.f && PhotoZoomTime > KINDA_SMALL_NUMBER)
 			{
 				// Arranca cerrado y se abre hasta el ancho normal.
-				PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth * PhotoZoomOrthoFactor);
+				SetPhotoZoom(Pivot, PhotoZoomOrthoFactor);
 				PhotoTransT = 0.f;
 				PhotoTrans = EPhotoTrans::ZoomOut;
 			}
 			else
 			{
-				if (PivotCam && PhotoInitialOrthoWidth > 0.f)
-				{
-					PivotCam->SetOrthoWidth(PhotoInitialOrthoWidth);
-				}
+				SetPhotoZoom(Pivot, 1.f);
 				PhotoInitialOrthoWidth = 0.f;
 				PhotoTrans = EPhotoTrans::None;
 			}
