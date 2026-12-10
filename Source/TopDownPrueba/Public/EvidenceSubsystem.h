@@ -39,6 +39,12 @@ class UEvidenceSubsystem : public UGameInstanceSubsystem
 public:
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
+static constexpr int32 NumSlots = 9;
+static constexpr int32 FrameWidth = 512;
+static constexpr int32 FrameHeight = 600;   // proporción polaroid
+static constexpr int32 CaptureSize = 512;   // captura cuadrada temporal
+
+UTextureRenderTarget2D* GetCaptureRenderTarget();
 	// Cualquier cambio (para refrescar la ficha).
 	UPROPERTY(BlueprintAssignable, Category = "Evidence")
 	FOnEvidenceChanged OnEvidenceChanged;
@@ -71,12 +77,12 @@ public:
 	void MarkEvidenceSeen(int32 SlotIndex);
 	const TArray<FEvidenceSlot>& GetSlots() const { return Slots; }
 
-	static constexpr int32 NumSlots = 9;
-	static constexpr int32 RenderTargetSize = 512;
-
 private:
 	UPROPERTY()
 	TArray<FEvidenceSlot> Slots;
+
+	UPROPERTY()
+	TObjectPtr<UTextureRenderTarget2D> CaptureRT;
 
 	UPROPERTY()
 	TSet<FName> Requested;

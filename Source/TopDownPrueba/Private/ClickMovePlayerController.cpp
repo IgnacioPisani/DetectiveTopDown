@@ -2,6 +2,8 @@
 
 #include "AIController.h"
 #include "NavigationSystem.h"
+#include "Kismet/KismetRenderingLibrary.h"
+#include "Engine/Canvas.h"
 #include "VictimFileSubsystem.h"
 #include "EvidenceSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -42,6 +44,36 @@ void AClickMovePlayerController::SetPhotoZoom(ARoomCameraPivot* Pivot, float Fac
 	Cam->SetOrthoWidth(PhotoInitialOrthoWidth * Factor);
 	// Mantiene al personaje fijo en pantalla mientras cambia el zoom.
 	Pivot->SetActorLocation(PhotoInitialPivotLoc + PhotoFocusOffset * (1.f - Factor));
+}
+
+void AClickMovePlayerController::ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target)
+{
+	if (!Photo || !Target)
+	{
+		return;
+	}
+
+	// Fondo crema (el "papel" del polaroid).
+	UKismetRenderingLibrary::ClearRenderTarget2D(this, Target, FLinearColor(0.96f, 0.94f, 0.89f, 1.f));
+
+	UCanvas* Canvas = nullptr;
+	FVector2D Size;
+	FDrawToRenderTargetContext Context;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, Target, Canvas, Size, Context);
+
+	if (Canvas)
+	{
+		const float Side = 32.f;   // margen izquierdo/derecho/superior
+		const float InnerW = Size.X - Side * 2.f;
+		const float InnerH = InnerW; // foto cuadrada; lo que sobra abajo es el borde grueso
+
+		Canvas->K2_DrawTexture(Photo,
+			FVector2D(Side, Side), FVector2D(InnerW, InnerH),
+			FVector2D(0.f, 0.f), FVector2D(1.f, 1.f),
+			FLinearColor::White, BLEND_Opaque, 0.f, FVector2D(0.5f, 0.5f));
+	}
+
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
 }
 
 void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
@@ -1313,11 +1345,17 @@ bool AClickMovePlayerController::TryCaptureEvidence()
 	PhotoCaptureActor->SetActorLocationAndRotation(CamLoc, PhotoRot);
 
 	USceneCaptureComponent2D* Cap = PhotoCaptureActor->GetCaptureComponent2D();
-	Cap->TextureTarget = RT;
+	UTextureRenderTarget2D* TempRT = Ev->GetCaptureRenderTarget();
+	Cap->TextureTarget = TempRT;
 	Cap->FOVAngle = VFov;
 	Cap->CaptureScene();
+
+	// Marco polaroid sobre la textura final de la casilla.
+	ComposePolaroid(TempRT, RT);
 
 	// 3) Guardar.
 	Ev->CommitEvidence(Best->EvidenceId, Best->Title, Slot);
 	return true;
+
 }
+

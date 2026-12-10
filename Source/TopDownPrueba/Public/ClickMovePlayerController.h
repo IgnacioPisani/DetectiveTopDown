@@ -12,6 +12,7 @@ class UInputAction;
 class UPickableComponent;
 class ACameraActor;
 class USoundBase;
+class UTextureRenderTarget2D;
 class ASceneCapture2D;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnPhotoTaken, AActor*, Subject);
@@ -218,6 +219,8 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	 *  disparar su interacción. Null si no hay ninguno pendiente. */
 	UPROPERTY()
 	TWeakObjectPtr<AActor> PendingPickableActor;
+
+	void ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target);
 
 	UPROPERTY()
 	TWeakObjectPtr<UPickableComponent> PendingPickableComponent;

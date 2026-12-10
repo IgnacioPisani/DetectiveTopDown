@@ -65,11 +65,25 @@ UTextureRenderTarget2D* UEvidenceSubsystem::GetOrCreateRenderTarget(int32 SlotIn
 		RT->RenderTargetFormat = RTF_RGBA8;
 		RT->ClearColor = FLinearColor::Black;
 		RT->bAutoGenerateMips = false;
-		RT->InitAutoFormat(RenderTargetSize, RenderTargetSize);
+RT->InitAutoFormat(FrameWidth, FrameHeight);
 		RT->UpdateResourceImmediate(true);
 		Slots[SlotIndex].Image = RT;
 	}
 	return Slots[SlotIndex].Image;
+}
+
+UTextureRenderTarget2D* UEvidenceSubsystem::GetCaptureRenderTarget()
+{
+	if (!CaptureRT)
+	{
+		CaptureRT = NewObject<UTextureRenderTarget2D>(this);
+		CaptureRT->RenderTargetFormat = RTF_RGBA8;
+		CaptureRT->ClearColor = FLinearColor::Black;
+		CaptureRT->bAutoGenerateMips = false;
+		CaptureRT->InitAutoFormat(CaptureSize, CaptureSize);
+		CaptureRT->UpdateResourceImmediate(true);
+	}
+	return CaptureRT;
 }
 
 void UEvidenceSubsystem::CommitEvidence(FName EvidenceId, const FText& Title, int32 SlotIndex)
