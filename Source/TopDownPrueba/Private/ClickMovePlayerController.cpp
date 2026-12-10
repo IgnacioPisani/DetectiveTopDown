@@ -106,6 +106,55 @@ void AClickMovePlayerController::RefreshRoomVisibility()
 	}
 }
 
+void AClickMovePlayerController::SetPhotoBackgroundHidden(bool bHide)
+{
+	if (bHide)
+	{
+		if (PhotoHiddenActors.Num() > 0 || PhotoHiddenComps.Num() > 0)
+		{
+			return; // ya están ocultos
+		}
+
+		TArray<AActor*> Found;
+		UGameplayStatics::GetAllActorsWithTag(this, PhotoHideTag, Found);
+
+		for (AActor* A : Found)
+		{
+			if (!A->IsHidden())
+			{
+				A->SetActorHiddenInGame(true);
+				PhotoHiddenActors.Add(A);
+			}
+
+			// SkyAtmosphere, VolumetricCloud y fog son componentes de escena:
+			// conviene apagarles también la visibilidad.
+			TArray<USceneComponent*> Comps;
+			A->GetComponents<USceneComponent>(Comps);
+			for (USceneComponent* C : Comps)
+			{
+				if (C->IsVisible())
+				{
+					C->SetVisibility(false);
+					PhotoHiddenComps.Add(C);
+				}
+			}
+		}
+	}
+	else
+	{
+		for (const TWeakObjectPtr<USceneComponent>& C : PhotoHiddenComps)
+		{
+			if (C.IsValid()) C->SetVisibility(true);
+		}
+		for (const TWeakObjectPtr<AActor>& A : PhotoHiddenActors)
+		{
+			if (A.IsValid()) A->SetActorHiddenInGame(false);
+		}
+		PhotoHiddenComps.Reset();
+		PhotoHiddenActors.Reset();
+	}
+}
+
 void AClickMovePlayerController::GrantVictimData(const UPickableComponent* Pickable)
 {
 	if (!Pickable) return;
@@ -312,6 +361,7 @@ void AClickMovePlayerController::CutToPhotoCamera()
 
 	PhotoCameraActor->GetCameraComponent()->SetFieldOfView(PhotoStartFOV);
 	SetViewTargetWithBlend(PhotoCameraActor, 0.f);
+	SetPhotoBackgroundHidden(true);
 
 	if (PlayerCameraManager)
 	{
@@ -408,7 +458,7 @@ void AClickMovePlayerController::ExitPhotoMode()
 	}
 	bPhotoMode = false;
 	OnPhotoModeChanged.Broadcast(false);
-
+	SetPhotoBackgroundHidden(false);
 	const bool bNeverCut = (PhotoTrans == EPhotoTrans::ZoomIn);
 
 	if (PhotoHUD)

@@ -35,6 +35,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> VictimFileWidgetClass;
 
+// Los actores con este tag se ocultan mientras dura la cámara en primera persona.
+UPROPERTY(EditDefaultsOnly, Category = "Photo")
+FName PhotoHideTag = TEXT("PhotoHide");
+
 	void ToggleVictimFile();
 
 	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05"))
@@ -232,6 +236,10 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */
 	void PopFocus();
 private:
+	void SetPhotoBackgroundHidden(bool bHide);
+
+	TArray<TWeakObjectPtr<AActor>> PhotoHiddenActors;
+	TArray<TWeakObjectPtr<USceneComponent>> PhotoHiddenComps;
 	void EnterPhotoMode();
 	void TakePhoto();
 	void TickPhotoLook();

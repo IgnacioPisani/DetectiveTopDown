@@ -14,8 +14,7 @@
   <component name="ChangeListManager">
     <list default="true" id="06f82558-739e-4758-a73b-44a8ed883dd4" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/Widget/Images/photoroom2.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/Images/photoroom2.uasset" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/Widget/WBP_Camera.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/WBP_Camera.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" beforeDir="false" afterPath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Private/ClickMovePlayerController.cpp" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Private/ClickMovePlayerController.cpp" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/Source/TopDownPrueba/Public/ClickMovePlayerController.h" beforeDir="false" afterPath="$PROJECT_DIR$/Source/TopDownPrueba/Public/ClickMovePlayerController.h" afterDir="false" />
     </list>
@@ -249,7 +248,8 @@
       <workItem from="1796218830319" duration="2141000" />
       <workItem from="1796230379511" duration="4699000" />
       <workItem from="1796841477237" duration="1785000" />
-      <workItem from="1796932591945" duration="618000" />
+      <workItem from="1796932591945" duration="1163000" />
+      <workItem from="1796934719839" duration="660000" />
     </task>
     <servers />
   </component>
