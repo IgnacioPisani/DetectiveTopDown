@@ -2,6 +2,8 @@
 
 #include "AIController.h"
 #include "NavigationSystem.h"
+#include "Engine/Font.h"
+#include "Engine/Engine.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Engine/Canvas.h"
 #include "VictimFileSubsystem.h"
@@ -46,35 +48,6 @@ void AClickMovePlayerController::SetPhotoZoom(ARoomCameraPivot* Pivot, float Fac
 	Pivot->SetActorLocation(PhotoInitialPivotLoc + PhotoFocusOffset * (1.f - Factor));
 }
 
-void AClickMovePlayerController::ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target)
-{
-	if (!Photo || !Target)
-	{
-		return;
-	}
-
-	// Fondo crema (el "papel" del polaroid).
-	UKismetRenderingLibrary::ClearRenderTarget2D(this, Target, FLinearColor(0.96f, 0.94f, 0.89f, 1.f));
-
-	UCanvas* Canvas = nullptr;
-	FVector2D Size;
-	FDrawToRenderTargetContext Context;
-	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, Target, Canvas, Size, Context);
-
-	if (Canvas)
-	{
-		const float Side = 32.f;   // margen izquierdo/derecho/superior
-		const float InnerW = Size.X - Side * 2.f;
-		const float InnerH = InnerW; // foto cuadrada; lo que sobra abajo es el borde grueso
-
-		Canvas->K2_DrawTexture(Photo,
-			FVector2D(Side, Side), FVector2D(InnerW, InnerH),
-			FVector2D(0.f, 0.f), FVector2D(1.f, 1.f),
-			FLinearColor::White, BLEND_Opaque, 0.f, FVector2D(0.5f, 0.5f));
-	}
-
-	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
-}
 
 void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 {
@@ -1351,11 +1324,63 @@ bool AClickMovePlayerController::TryCaptureEvidence()
 	Cap->CaptureScene();
 
 	// Marco polaroid sobre la textura final de la casilla.
-	ComposePolaroid(TempRT, RT);
-
+	ComposePolaroid(TempRT, RT, Best->Title);
 	// 3) Guardar.
 	Ev->CommitEvidence(Best->EvidenceId, Best->Title, Slot);
 	return true;
 
+}
+
+void AClickMovePlayerController::ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target, const FText& Title)
+{
+	if (!Photo || !Target)
+	{
+		return;
+	}
+
+	// Fondo crema (el "papel" del polaroid).
+	UKismetRenderingLibrary::ClearRenderTarget2D(this, Target, FLinearColor(0.96f, 0.94f, 0.89f, 1.f));
+
+	UCanvas* Canvas = nullptr;
+	FVector2D Size;
+	FDrawToRenderTargetContext Context;
+	UKismetRenderingLibrary::BeginDrawCanvasToRenderTarget(this, Target, Canvas, Size, Context);
+
+	if (Canvas)
+	{
+		const float Side = 32.f;
+		const float InnerW = Size.X - Side * 2.f;
+		const float InnerH = InnerW;
+
+		Canvas->K2_DrawTexture(Photo,
+			FVector2D(Side, Side), FVector2D(InnerW, InnerH),
+			FVector2D(0.f, 0.f), FVector2D(1.f, 1.f),
+			FLinearColor::White, BLEND_Opaque, 0.f, FVector2D(0.5f, 0.5f));
+
+		// ---- Título en el borde inferior ----
+		const FString Text = Title.ToString();
+		UFont* Font = PolaroidFont ? PolaroidFont.Get() : GEngine->GetLargeFont();
+
+		if (!Text.IsEmpty() && Font)
+		{
+			// Si el título es largo, se achica para que entre en el ancho de la foto.
+			const FVector2D Len = Canvas->K2_StrLen(Font, Text);
+			float Scale = PolaroidTextScale;
+			if (Len.X > KINDA_SMALL_NUMBER)
+			{
+				Scale = FMath::Min(Scale, InnerW / Len.X);
+			}
+
+			const float BandTop = Side + InnerH;
+			const float BandCenterY = BandTop + (Size.Y - BandTop) * 0.5f;
+
+			Canvas->K2_DrawText(Font, Text,
+				FVector2D(Size.X * 0.5f, BandCenterY), FVector2D(Scale, Scale),
+				PolaroidTextColor, 0.f, FLinearColor::Transparent, FVector2D::ZeroVector,
+				true /*centrar X*/, true /*centrar Y*/, false, FLinearColor::Black);
+		}
+	}
+
+	UKismetRenderingLibrary::EndDrawCanvasToRenderTarget(this, Context);
 }
 

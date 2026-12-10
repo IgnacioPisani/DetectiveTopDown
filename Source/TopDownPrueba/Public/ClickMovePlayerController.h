@@ -11,6 +11,7 @@ class UInputMappingContext;
 class UInputAction;
 class UPickableComponent;
 class ACameraActor;
+class UFont;
 class USoundBase;
 class UTextureRenderTarget2D;
 class ASceneCapture2D;
@@ -35,6 +36,17 @@ public:
 	AClickMovePlayerController();
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> VictimFileWidgetClass;
+
+	// Fuente del título del polaroid. Si queda vacía, se usa la fuente por defecto del motor.
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Polaroid")
+	TObjectPtr<UFont> PolaroidFont;
+
+	// Tamaño máximo del texto (se reduce solo si el título no entra).
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Polaroid", meta = (ClampMin = "0.1"))
+	float PolaroidTextScale = 1.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Photo|Polaroid")
+	FLinearColor PolaroidTextColor = FLinearColor(0.08f, 0.08f, 0.12f, 1.f);
 
 // Los actores con este tag se ocultan mientras dura la cámara en primera persona.
 UPROPERTY(EditDefaultsOnly, Category = "Photo")
@@ -220,8 +232,7 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	UPROPERTY()
 	TWeakObjectPtr<AActor> PendingPickableActor;
 
-	void ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target);
-
+	void ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target, const FText& Title);
 	UPROPERTY()
 	TWeakObjectPtr<UPickableComponent> PendingPickableComponent;
 
