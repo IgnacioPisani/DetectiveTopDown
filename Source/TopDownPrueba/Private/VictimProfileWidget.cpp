@@ -18,6 +18,7 @@ void UVictimProfileWidget::NativeConstruct()
 	bPhotoInitialized = false;
 	LastShownName = FText::GetEmpty();
 	LastShownAge = -2;
+	EvidenceTapes.Reset();
 
 	if (UGameInstance* GI = GetGameInstance())
 	{
@@ -36,6 +37,7 @@ void UVictimProfileWidget::NativeConstruct()
 	EvidenceLabels.Reset();
 	for (int32 i = 0; i < EvidenceSlotCount; ++i)
 	{
+		EvidenceTapes.Add(Cast<UImage>(GetWidgetFromName(FName(*FString::Printf(TEXT("Tape_Evidence_%d"), i)))));
 		EvidenceImages.Add(Cast<UImage>(GetWidgetFromName(FName(*FString::Printf(TEXT("Image_Evidence_%d"), i)))));
 		EvidenceLabels.Add(Cast<UTextBlock>(GetWidgetFromName(FName(*FString::Printf(TEXT("Text_Evidence_%d"), i)))));
 	}
@@ -299,6 +301,7 @@ void UVictimProfileWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	TickEvidence(InDeltaTime);
 }
 
+
 void UVictimProfileWidget::RefreshEvidence()
 {
 	UGameInstance* GI = GetGameInstance();
@@ -311,12 +314,15 @@ void UVictimProfileWidget::RefreshEvidence()
 	{
 		UImage* Img = EvidenceImages[i];
 		UTextBlock* Label = EvidenceLabels.IsValidIndex(i) ? EvidenceLabels[i].Get() : nullptr;
+		UImage* Tape = EvidenceTapes.IsValidIndex(i) ? EvidenceTapes[i].Get() : nullptr;
 		FEvidenceAnim& A = EvidenceAnims[i];
 
+		// ---- Casilla sin foto ----
 		if (!Slots.IsValidIndex(i) || !Slots[i].bCaptured)
 		{
 			A.bShown = false;
 			if (Img) Img->SetVisibility(ESlateVisibility::Hidden);
+			if (Tape) Tape->SetVisibility(ESlateVisibility::Hidden);
 			if (Label) Label->SetText(FText::GetEmpty());
 			continue;
 		}
@@ -326,10 +332,20 @@ void UVictimProfileWidget::RefreshEvidence()
 		A.bShown = true;
 		if (Label) Label->SetText(Slots[i].Title);
 
+		// Valores fijos por casilla: no cambian al reabrir la ficha.
+		FRandomStream Rand(i * 7919 + 13);
+		const float PhotoAngle = Rand.FRandRange(-PhotoMaxTilt, PhotoMaxTilt);
+		UTexture2D* TapeTex = (TapeTextures.Num() > 0)
+			? TapeTextures[Rand.RandRange(0, TapeTextures.Num() - 1)].Get()
+			: nullptr;
+		const float TapeAngle = Rand.FRandRange(-TapeMaxTilt, TapeMaxTilt);
+		const float TapeOffsetX = Rand.FRandRange(-TapeMaxOffsetX, TapeMaxOffsetX);
+
 		if (Img)
 		{
 			Img->SetBrushResourceObject(Slots[i].Image);
 			Img->SetVisibility(ESlateVisibility::HitTestInvisible);
+			Img->SetRenderTransformAngle(PhotoAngle);
 
 			if (!Slots[i].bSeen)
 			{
@@ -346,6 +362,22 @@ void UVictimProfileWidget::RefreshEvidence()
 				Img->SetColorAndOpacity(FLinearColor::White);
 			}
 		}
+
+		// Cinta: se configura después de definir A.T.
+		if (Tape && TapeTex)
+		{
+			Tape->SetBrushFromTexture(TapeTex);
+			Tape->SetRenderTransformAngle(TapeAngle);
+			Tape->SetRenderTranslation(FVector2D(TapeOffsetX, 0.f));
+			Tape->SetRenderOpacity(1.f); // ya no se usa fundido
+			// Primera vez: arranca cerrada (ancho 0). Si ya se vio: completa.
+			Tape->SetRenderScale(FVector2D(A.T >= 1.f ? 1.f : 0.f, 1.f));
+			Tape->SetVisibility(ESlateVisibility::HitTestInvisible);
+		}
+		else if (Tape)
+		{
+			Tape->SetVisibility(ESlateVisibility::Hidden);
+		}
 	}
 }
 
@@ -361,5 +393,13 @@ void UVictimProfileWidget::TickEvidence(float DeltaTime)
 		const float S = FMath::InterpEaseOut(0.f, 1.f, A.T, 2.f);
 		Img->SetRenderOpacity(S);
 		Img->SetColorAndOpacity(FMath::Lerp(PhotoDevelopStartColor, FLinearColor::White, S));
+
+		if (UImage* Tape = EvidenceTapes.IsValidIndex(i) ? EvidenceTapes[i].Get() : nullptr)
+		{
+			// La cinta se abre desde el centro en la segunda mitad del revelado.
+			const float TapeT = FMath::Clamp((A.T - 0.5f) * 2.f, 0.f, 1.f);
+			const float ScaleX = FMath::InterpEaseOut(0.f, 1.f, TapeT, 3.f);
+			Tape->SetRenderScale(FVector2D(ScaleX, 1.f));
+		}
 	}
 }

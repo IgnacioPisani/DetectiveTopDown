@@ -19,6 +19,21 @@ protected:
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
+	// Las texturas de cinta (tus dos PNG). Se elige una por casilla.
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence")
+	TArray<TObjectPtr<UTexture2D>> TapeTextures;
+
+	// Inclinación máxima (±grados) de la foto y de la cinta.
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence")
+	float PhotoMaxTilt = 3.f;
+
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence")
+	float TapeMaxTilt = 12.f;
+
+	// Desvío horizontal máximo de la cinta, en píxeles.
+	UPROPERTY(EditAnywhere, Category = "Victim|Evidence")
+	float TapeMaxOffsetX = 12.f;
+	
 	UPROPERTY(EditAnywhere, Category = "Victim|Evidence", meta = (ClampMin = "1"))
 	int32 EvidenceSlotCount = 9;
 
@@ -89,7 +104,8 @@ private:
 		bool bShown = false;
 		float T = 1.f;
 	};
-
+	
+	TArray<TObjectPtr<UImage>> EvidenceTapes;
 	TArray<TObjectPtr<UImage>> EvidenceImages;
 	TArray<TObjectPtr<UTextBlock>> EvidenceLabels;
 	TArray<FEvidenceAnim> EvidenceAnims;
