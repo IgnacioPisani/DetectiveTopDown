@@ -47,6 +47,15 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Photo|Polaroid")
 	FLinearColor PolaroidTextColor = FLinearColor(0.08f, 0.08f, 0.12f, 1.f);
+	
+	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (ClampMin = "0"))
+    float FadeOutTime = 0.18f;
+    
+    UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (ClampMin = "0"))
+    float FadeHoldTime = 0.05f;
+    
+    UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (ClampMin = "0"))
+    float FadeInTime = 0.25f;
 
 // Los actores con este tag se ocultan mientras dura la cámara en primera persona.
 UPROPERTY(EditDefaultsOnly, Category = "Photo")
@@ -251,7 +260,8 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	void PopFocus();
 private:
 	void SetPhotoBackgroundHidden(bool bHide);
-
+void RunWithFade(TFunction<void()> Action);
+bool bFadeBusy = false;
 	TArray<TWeakObjectPtr<AActor>> PhotoHiddenActors;
 	TArray<TWeakObjectPtr<USceneComponent>> PhotoHiddenComps;
 	void EnterPhotoMode();

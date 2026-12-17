@@ -103,6 +103,46 @@ void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 	}
 }
 
+void AClickMovePlayerController::RunWithFade(TFunction<void()> Action)
+{
+	if (bFadeBusy)
+	{
+		return;
+	}
+
+	if (!PlayerCameraManager || FadeOutTime <= KINDA_SMALL_NUMBER)
+	{
+		Action();
+		return;
+	}
+
+	bFadeBusy = true;
+	StopMovement();
+	ClearPendingPickable();
+
+	PlayerCameraManager->StartCameraFade(0.f, 1.f, FadeOutTime, FLinearColor::Black, false, true);
+
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle,
+		FTimerDelegate::CreateWeakLambda(this, [this, Action]()
+		{
+			Action(); // el cambio ocurre con la pantalla en negro
+
+			if (PlayerCameraManager)
+			{
+				PlayerCameraManager->StartCameraFade(1.f, 0.f, FadeInTime, FLinearColor::Black, false, false);
+			}
+
+			// Se libera el input a mitad del fundido de entrada.
+			FTimerHandle Release;
+			GetWorldTimerManager().SetTimer(Release,
+				FTimerDelegate::CreateWeakLambda(this, [this]() { bFadeBusy = false; }),
+				FMath::Max(0.01f, FadeInTime * 0.5f), false);
+		}),
+		FadeOutTime + FadeHoldTime, false);
+}
+
+
 void AClickMovePlayerController::RefreshRoomVisibility()
 {
 	if (ActiveRoomPivot.IsValid())
@@ -284,6 +324,7 @@ void AClickMovePlayerController::SetupInputComponent()
 
 void AClickMovePlayerController::EnterPhotoMode()
 {
+	if (bFadeBusy) return;
 	if (bPhotoMode || GetCurrentMode() != EInteractionMode::None || FocusStack.Num() > 0)
 	{
 		return;
@@ -613,6 +654,7 @@ void AClickMovePlayerController::OnRotateCameraRight()
 
 void AClickMovePlayerController::ToggleVictimFile()
 {
+	if (bFadeBusy) return;
 	if (bPhotoMode) return;
 	if (!VictimFileWidgetClass)
 	{
@@ -758,6 +800,7 @@ void AClickMovePlayerController::ClearPendingPickable()
 
 void AClickMovePlayerController::OnInputStarted()
 {
+	if (bFadeBusy) return;
 	if (bPhotoMode) return;
 	const EInteractionMode Mode = GetCurrentMode();
 
@@ -807,6 +850,7 @@ bool AClickMovePlayerController::CanInteractWithPickable(const UPickableComponen
 
 void AClickMovePlayerController::OnSetDestinationTriggered()
 {
+	if (bFadeBusy) return;
 	if (bPhotoMode) return;
 	if (IsFocused())
 	{
@@ -946,8 +990,17 @@ void AClickMovePlayerController::OnLook(const FInputActionValue& Value)
 
 void AClickMovePlayerController::OnCancel()
 {
-	if (bPhotoMode) return;
-	PopFocus();
+	if (bPhotoMode || bFadeBusy) return;
+
+	const EInteractionMode Mode = GetCurrentMode();
+	if (Mode == EInteractionMode::FirstPersonView || Mode == EInteractionMode::EnterSubScene)
+	{
+		RunWithFade([this]() { PopFocus(); });
+	}
+	else
+	{
+		PopFocus(); // UI y Examine siguen siendo instantáneos
+	}
 }
 
 void AClickMovePlayerController::ApplyPersistentMouseCapture()
@@ -981,6 +1034,8 @@ void AClickMovePlayerController::ReleaseMouseCapture()
 
 void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPickableComponent* Pickable)
 {
+	if (bFadeBusy) return;
+
 	GrantVictimData(Pickable);
 
 	switch (Pickable->Mode)
@@ -990,12 +1045,19 @@ void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPick
 		break;
 
 	case EInteractionMode::FirstPersonView:
-		PushFirstPersonCamera(Pickable->FocusCamera);
+	{
+		TWeakObjectPtr<ACameraActor> Cam = Pickable->FocusCamera;
+		RunWithFade([this, Cam]() { PushFirstPersonCamera(Cam.Get()); });
 		break;
+	}
 
 	case EInteractionMode::EnterSubScene:
-		PushSubScene(Pickable->SubScenePawnClass, Pickable->SubSceneEntryPoint);
+	{
+		TSubclassOf<APawn> PawnClass = Pickable->SubScenePawnClass;
+		TWeakObjectPtr<AActor> Entry = Pickable->SubSceneEntryPoint;
+		RunWithFade([this, PawnClass, Entry]() { PushSubScene(PawnClass, Entry.Get()); });
 		break;
+	}
 
 	case EInteractionMode::Examine:
 		PushExamine(Target);
