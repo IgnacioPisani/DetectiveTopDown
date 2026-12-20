@@ -735,8 +735,8 @@ void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
 void AClickMovePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
+	TickExamineAnim(DeltaTime);
 	TickPhotoTransition(DeltaTime);
-
 	if (bPhotoMode)
 	{
 		if (!IsInputKeyDown(EKeys::RightMouseButton))
@@ -962,6 +962,10 @@ void AClickMovePlayerController::OnLook(const FInputActionValue& Value)
 
 	if (Mode == EInteractionMode::Examine && IsInputKeyDown(EKeys::LeftMouseButton))
 	{
+		if (ExamineAnim.bActive && !ExamineAnim.bReturning)
+		{
+			return;
+		}
 		AActor* Target = FocusStack.Last().ExamineTarget;
 		if (!Target)
 		{
@@ -1202,25 +1206,90 @@ void AClickMovePlayerController::PushExamine(AActor* TargetActor)
 	Layer.ExamineOriginalLocation = TargetActor->GetActorLocation();
 	Layer.ExamineOriginalRotation = TargetActor->GetActorRotation();
 
-	// Lo movemos al centro de la pantalla, delante de la cámara actual.
+	// Evita que colisione con nada mientras viaja y flota frente a la cámara.
+	TargetActor->SetActorEnableCollision(false);
+
+	// Destino: delante de donde la cámara está mirando ahora, sin mover la vista.
 	if (ASubSceneFirstPersonPawn* FPPawn = Cast<ASubSceneFirstPersonPawn>(GetPawn()))
 	{
-		FPPawn->ResetLookToEntry();
-
 		const UPickableComponent* Pickable = TargetActor->FindComponentByClass<UPickableComponent>();
 		const float Distance = Pickable ? Pickable->ExamineDistance : 150.f;
 
-		const FVector CameraLocation = FPPawn->GetCameraLocation();
-		const FVector CameraForward = FPPawn->GetCameraRotation().Vector();
-
-		TargetActor->SetActorLocation(CameraLocation + CameraForward * Distance);
-		TargetActor->SetActorRotation(FPPawn->GetCameraRotation());
+		const FVector EndLoc = FPPawn->GetCameraLocation() + FPPawn->GetCameraRotation().Vector() * Distance;
+		StartExamineAnim(TargetActor, EndLoc, FPPawn->GetCameraRotation().Quaternion(), false);
 	}
 
-	// Evita que colisione con nada mientras está flotando frente a cámara.
-	TargetActor->SetActorEnableCollision(false);
-
 	FocusStack.Add(Layer);
+}
+
+void AClickMovePlayerController::StartExamineAnim(AActor* Actor, const FVector& EndLoc, const FQuat& EndQuat, bool bReturning)
+{
+	if (!Actor)
+	{
+		return;
+	}
+
+	// Si había otra animación (de otro objeto), la dejamos terminada.
+	if (ExamineAnim.bActive && ExamineAnim.Actor.Get() != Actor)
+	{
+		FinishExamineAnim();
+	}
+
+	ExamineAnim.Actor = Actor;
+	ExamineAnim.StartLoc = Actor->GetActorLocation(); // arranca desde donde esté ahora
+	ExamineAnim.StartQuat = Actor->GetActorQuat();
+	ExamineAnim.EndLoc = EndLoc;
+	ExamineAnim.EndQuat = EndQuat;
+	ExamineAnim.T = 0.f;
+	ExamineAnim.bReturning = bReturning;
+	ExamineAnim.bActive = true;
+}
+
+void AClickMovePlayerController::FinishExamineAnim()
+{
+	if (!ExamineAnim.bActive)
+	{
+		return;
+	}
+
+	if (AActor* A = ExamineAnim.Actor.Get())
+	{
+		A->SetActorLocationAndRotation(ExamineAnim.EndLoc, ExamineAnim.EndQuat);
+		if (ExamineAnim.bReturning)
+		{
+			A->SetActorEnableCollision(true);
+		}
+	}
+	ExamineAnim.bActive = false;
+}
+
+void AClickMovePlayerController::TickExamineAnim(float DeltaTime)
+{
+	if (!ExamineAnim.bActive)
+	{
+		return;
+	}
+
+	AActor* A = ExamineAnim.Actor.Get();
+	if (!A)
+	{
+		ExamineAnim.bActive = false;
+		return;
+	}
+
+	ExamineAnim.T += DeltaTime / FMath::Max(ExamineMoveTime, KINDA_SMALL_NUMBER);
+	const float Alpha = FMath::Clamp(ExamineAnim.T, 0.f, 1.f);
+	const float E = FMath::InterpEaseInOut(0.f, 1.f, Alpha, 2.f);
+
+	FVector Loc = FMath::Lerp(ExamineAnim.StartLoc, ExamineAnim.EndLoc, E);
+	Loc.Z += FMath::Sin(PI * E) * ExamineArcHeight;
+
+	A->SetActorLocationAndRotation(Loc, FQuat::Slerp(ExamineAnim.StartQuat, ExamineAnim.EndQuat, E));
+
+	if (Alpha >= 1.f)
+	{
+		FinishExamineAnim();
+	}
 }
 
 void AClickMovePlayerController::PopFocus()
@@ -1293,9 +1362,9 @@ void AClickMovePlayerController::PopFocus()
 	case EInteractionMode::Examine:
 		if (Layer.ExamineTarget)
 		{
-			Layer.ExamineTarget->SetActorLocation(Layer.ExamineOriginalLocation);
-			Layer.ExamineTarget->SetActorRotation(Layer.ExamineOriginalRotation);
-			Layer.ExamineTarget->SetActorEnableCollision(true);
+			// Vuelve volando a su lugar; la colisión se reactiva al llegar.
+			StartExamineAnim(Layer.ExamineTarget, Layer.ExamineOriginalLocation,
+				Layer.ExamineOriginalRotation.Quaternion(), true);
 		}
 		break;
 

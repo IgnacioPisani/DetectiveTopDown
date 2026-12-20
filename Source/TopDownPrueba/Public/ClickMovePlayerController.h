@@ -37,6 +37,13 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> VictimFileWidgetClass;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Examine", meta = (ClampMin = "0.05"))
+	float ExamineMoveTime = 0.45f;
+
+	// Cuánto se levanta el objeto a mitad del viaje (unidades).
+	UPROPERTY(EditDefaultsOnly, Category = "Examine")
+	float ExamineArcHeight = 25.f;
+
 	// Fuente del título del polaroid. Si queda vacía, se usa la fuente por defecto del motor.
 	UPROPERTY(EditDefaultsOnly, Category = "Photo|Polaroid")
 	TObjectPtr<UFont> PolaroidFont;
@@ -259,6 +266,23 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */
 	void PopFocus();
 private:
+
+	struct FExamineAnim
+	{
+		TWeakObjectPtr<AActor> Actor;
+		FVector StartLoc = FVector::ZeroVector;
+		FVector EndLoc = FVector::ZeroVector;
+		FQuat StartQuat = FQuat::Identity;
+		FQuat EndQuat = FQuat::Identity;
+		float T = 0.f;
+		bool bActive = false;
+		bool bReturning = false;
+	};
+	FExamineAnim ExamineAnim;
+
+	void StartExamineAnim(AActor* Actor, const FVector& EndLoc, const FQuat& EndQuat, bool bReturning);
+	void TickExamineAnim(float DeltaTime);
+	void FinishExamineAnim();
 	int32 BackgroundHideRefs = 0;
 	void SetPhotoBackgroundHidden(bool bHide);
 void RunWithFade(TFunction<void()> Action);
