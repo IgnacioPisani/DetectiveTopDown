@@ -259,6 +259,7 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */
 	void PopFocus();
 private:
+	int32 BackgroundHideRefs = 0;
 	void SetPhotoBackgroundHidden(bool bHide);
 void RunWithFade(TFunction<void()> Action);
 bool bFadeBusy = false;

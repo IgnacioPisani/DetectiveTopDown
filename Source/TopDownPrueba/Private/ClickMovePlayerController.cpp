@@ -155,9 +155,10 @@ void AClickMovePlayerController::SetPhotoBackgroundHidden(bool bHide)
 {
 	if (bHide)
 	{
-		if (PhotoHiddenActors.Num() > 0 || PhotoHiddenComps.Num() > 0)
+		BackgroundHideRefs++;
+		if (BackgroundHideRefs > 1)
 		{
-			return; // ya están ocultos
+			return; // ya están ocultos por otro modo
 		}
 
 		TArray<AActor*> Found;
@@ -171,8 +172,6 @@ void AClickMovePlayerController::SetPhotoBackgroundHidden(bool bHide)
 				PhotoHiddenActors.Add(A);
 			}
 
-			// SkyAtmosphere, VolumetricCloud y fog son componentes de escena:
-			// conviene apagarles también la visibilidad.
 			TArray<USceneComponent*> Comps;
 			A->GetComponents<USceneComponent>(Comps);
 			for (USceneComponent* C : Comps)
@@ -187,6 +186,12 @@ void AClickMovePlayerController::SetPhotoBackgroundHidden(bool bHide)
 	}
 	else
 	{
+		BackgroundHideRefs = FMath::Max(0, BackgroundHideRefs - 1);
+		if (BackgroundHideRefs > 0)
+		{
+			return; // todavía hay otro modo que lo necesita
+		}
+
 		for (const TWeakObjectPtr<USceneComponent>& C : PhotoHiddenComps)
 		{
 			if (C.IsValid()) C->SetVisibility(true);
@@ -504,8 +509,12 @@ void AClickMovePlayerController::ExitPhotoMode()
 	}
 	bPhotoMode = false;
 	OnPhotoModeChanged.Broadcast(false);
-	SetPhotoBackgroundHidden(false);
 	const bool bNeverCut = (PhotoTrans == EPhotoTrans::ZoomIn);
+
+	if (!bNeverCut)
+	{
+		SetPhotoBackgroundHidden(false);
+	}
 
 	if (PhotoHUD)
 	{
@@ -1135,7 +1144,7 @@ void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera)
 	Layer.PreviousViewTarget = GetViewTarget();
 
 	SetViewTargetWithBlend(Camera, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
-
+	SetPhotoBackgroundHidden(true);
 	FocusStack.Add(Layer);
 }
 
@@ -1176,7 +1185,7 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 
 	Possess(NewPawn);
 	SetViewTargetWithBlend(NewPawn, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
-
+	SetPhotoBackgroundHidden(true);
 	FocusStack.Add(Layer);
 }
 
@@ -1237,12 +1246,14 @@ void AClickMovePlayerController::PopFocus()
 	case EInteractionMode::FirstPersonView:
 		if (Layer.PreviousViewTarget)
 		{
+			SetPhotoBackgroundHidden(false);
 			SetViewTargetWithBlend(Layer.PreviousViewTarget, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
 		}
 		break;
 
 	case EInteractionMode::EnterSubScene:
 		OnSubSceneStateChanged.Broadcast(false);
+		SetPhotoBackgroundHidden(false);
 		if (Layer.PreviousPawn)
 		{
 			Layer.PreviousPawn->SetActorHiddenInGame(false);
