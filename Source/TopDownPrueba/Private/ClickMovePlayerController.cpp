@@ -1253,24 +1253,34 @@ void AClickMovePlayerController::PopFocus()
 
 	case EInteractionMode::EnterSubScene:
 		OnSubSceneStateChanged.Broadcast(false);
-		SetPhotoBackgroundHidden(false);
+
 		if (Layer.PreviousPawn)
 		{
 			Layer.PreviousPawn->SetActorHiddenInGame(false);
 			Layer.PreviousPawn->SetActorEnableCollision(true);
 			Layer.PreviousPawn->SetActorTickEnabled(true);
 
+			// Evita que Possess mande la vista a la cámara del personaje por un instante.
+			const bool bPrevAuto = bAutoManageActiveCameraTarget;
+			bAutoManageActiveCameraTarget = false;
 			Possess(Layer.PreviousPawn);
+			bAutoManageActiveCameraTarget = bPrevAuto;
 
-			if (ActiveRoomPivot.IsValid())
+			// El pivote se prepara ANTES de mirar a través de él.
+			if (ARoomCameraPivot* Pivot = ActiveRoomPivot.Get())
 			{
-				SetViewTargetWithBlend(ActiveRoomPivot.Get(), 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
+				Pivot->SetRoomVisible(true);
+				SetViewTargetWithBlend(Pivot, 0.f); // corte directo, sin blend ortho/perspectiva
 			}
 			else
 			{
-				SetViewTargetWithBlend(Layer.PreviousPawn, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
+				SetViewTargetWithBlend(Layer.PreviousPawn, 0.f);
 			}
 		}
+
+		// Recién ahora, con la cámara ya en el pivote, volvemos el fondo.
+		SetPhotoBackgroundHidden(false);
+
 		if (Layer.SpawnedPawn)
 		{
 			Layer.SpawnedPawn->Destroy();
