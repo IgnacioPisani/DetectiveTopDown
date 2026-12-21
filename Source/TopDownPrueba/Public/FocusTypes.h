@@ -22,6 +22,8 @@ struct FFocusLayer
 
 	EInteractionMode Mode = EInteractionMode::None;
 
+	bool bLinkedToPrevious = false;
+
 	/** Pawn que estaba poseído antes de entrar a esta capa. */
 	UPROPERTY()
 	TObjectPtr<APawn> PreviousPawn = nullptr;

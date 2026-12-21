@@ -23,6 +23,16 @@ class UPickableComponent : public UActorComponent
 public:
 	UPickableComponent();
 
+	/** Opcional: cámara fija a la que se va ANTES de mostrar el widget (ej: el teléfono). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|ShowUI",
+		meta = (EditCondition = "Mode==EInteractionMode::ShowUI"))
+	ACameraActor* WidgetFocusCamera = nullptr;
+
+	/** Segundos entre que la cámara llega y aparece el widget. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|ShowUI",
+		meta = (EditCondition = "Mode==EInteractionMode::ShowUI", ClampMin = "0"))
+	float WidgetDelayAfterCamera = 0.5f;
+
 	// Al interactuar con este objeto, se habilita esta evidencia para fotografiar.
 	UPROPERTY(EditAnywhere, Category = "Evidence")
 	FName RequestEvidenceId;

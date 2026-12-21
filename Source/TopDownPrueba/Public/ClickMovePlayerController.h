@@ -285,8 +285,7 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 
 	void ClearPendingPickable();
 
-	void PushShowUI(TSubclassOf<UUserWidget> WidgetClass);
-	void PushFirstPersonCamera(ACameraActor* Camera);
+void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = false);	void PushFirstPersonCamera(ACameraActor* Camera);
 	void PushSubScene(TSubclassOf<APawn> PawnClass, AActor* EntryPoint);
 	void PushExamine(AActor* TargetActor);
 	void GrantVictimData(const UPickableComponent* Pickable);

@@ -1140,8 +1140,37 @@ void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPick
 	switch (Pickable->Mode)
 	{
 	case EInteractionMode::ShowUI:
-		PushShowUI(Pickable->WidgetClass);
-		break;
+		{
+			TSubclassOf<UUserWidget> WClass = Pickable->WidgetClass;
+			TWeakObjectPtr<ACameraActor> FocusCam = Pickable->WidgetFocusCamera;
+			const float Delay = Pickable->WidgetDelayAfterCamera;
+
+			if (FocusCam.IsValid())
+			{
+				// Con cámara: fundido, la cámara se posa, y luego aparece el widget.
+				RunWithFade([this, WClass, FocusCam, Delay]()
+				{
+					PushFirstPersonCamera(FocusCam.Get());
+
+					FTimerHandle H;
+					GetWorldTimerManager().SetTimer(H,
+						FTimerDelegate::CreateWeakLambda(this, [this, WClass]()
+						{
+							// Si el jugador cerró la cámara mientras tanto, no abrimos nada.
+							if (GetCurrentMode() == EInteractionMode::FirstPersonView)
+							{
+								PushShowUI(WClass, true);
+							}
+						}),
+						FMath::Max(Delay, 0.01f), false);
+				});
+			}
+			else
+			{
+				PushShowUI(WClass); // sin cámara: como siempre
+			}
+			break;
+		}
 
 	case EInteractionMode::FirstPersonView:
 	{
@@ -1194,7 +1223,7 @@ bool AClickMovePlayerController::GetFloorLocationUnderCursor(FVector& OutLocatio
 // Stack de foco
 // ------------------------------------------------------------------------
 
-void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass)
+void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious)
 {
 	if (!WidgetClass)
 	{
@@ -1203,6 +1232,8 @@ void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass
 
 	FFocusLayer Layer;
 	Layer.Mode = EInteractionMode::ShowUI;
+	Layer.bLinkedToPrevious = bLinkedToPrevious;
+
 	Layer.PreviousPawn = GetPawn();
 	Layer.Widget = CreateWidget<UUserWidget>(this, WidgetClass);
 
@@ -1398,12 +1429,10 @@ void AClickMovePlayerController::PopFocus()
 		bShowMouseCursor = true;
 		SetInputMode(FInputModeGameOnly());
 		ReleaseMouseCapture();
-		break;
-	case EInteractionMode::FirstPersonView:
-		if (Layer.PreviousViewTarget)
+
+		if (Layer.bLinkedToPrevious)
 		{
-			SetPhotoBackgroundHidden(false);
-			SetViewTargetWithBlend(Layer.PreviousViewTarget, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
+			PopFocus(); // cierra la capa de cámara que la precede
 		}
 		break;
 
