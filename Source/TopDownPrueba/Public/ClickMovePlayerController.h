@@ -6,6 +6,8 @@
 #include "FocusTypes.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "ClickMovePlayerController.generated.h"
+class ASpotLight;
+class UFlashlightWidget;
 class ARoomCameraPivot;
 class UInputMappingContext;
 class UInputAction;
@@ -63,6 +65,31 @@ public:
     
     UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (ClampMin = "0"))
     float FadeInTime = 0.10f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	TSubclassOf<UFlashlightWidget> FlashlightWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	float ExamineLightIntensity = 2000.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	FLinearColor ExamineLightColor = FLinearColor(1.f, 0.93f, 0.8f, 1.f);
+
+	// Posición de la luz respecto a la cámara: X adelante, Y derecha, Z arriba.
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	FVector ExamineLightOffset = FVector(0.f, 45.f, -10.f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight", meta = (ClampMin = "0.05"))
+	float ExamineLightFadeTime = 0.4f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	float ExamineLightRadius = 450.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	float ExamineLightInnerCone = 18.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Examine|Flashlight")
+	float ExamineLightOuterCone = 38.f;
 
 // Los actores con este tag se ocultan mientras dura la cámara en primera persona.
 UPROPERTY(EditDefaultsOnly, Category = "Photo")
@@ -279,6 +306,19 @@ private:
 		bool bReturning = false;
 	};
 	FExamineAnim ExamineAnim;
+
+	void StartFlashlight(const FVector& CamLoc, const FRotator& CamRot, const FVector& ObjectLoc);
+	void StopFlashlight();
+	void TickFlashlight(float DeltaTime);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UFlashlightWidget> FlashlightWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ASpotLight> ExamineLight;
+
+	float ExamineLightAlpha = 0.f;
+	float ExamineLightTarget = 0.f;
 
 	void StartExamineAnim(AActor* Actor, const FVector& EndLoc, const FQuat& EndQuat, bool bReturning);
 	void TickExamineAnim(float DeltaTime);

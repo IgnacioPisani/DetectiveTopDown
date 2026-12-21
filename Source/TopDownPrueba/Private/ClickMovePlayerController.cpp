@@ -11,6 +11,9 @@
 #include "Engine/GameInstance.h"
 #include "EvidenceComponent.h"
 #include "Engine/SceneCapture2D.h"
+#include "FlashlightWidget.h"
+#include "Engine/SpotLight.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Blueprint/AIBlueprintHelperLibrary.h"
@@ -46,6 +49,88 @@ void AClickMovePlayerController::SetPhotoZoom(ARoomCameraPivot* Pivot, float Fac
 	Cam->SetOrthoWidth(PhotoInitialOrthoWidth * Factor);
 	// Mantiene al personaje fijo en pantalla mientras cambia el zoom.
 	Pivot->SetActorLocation(PhotoInitialPivotLoc + PhotoFocusOffset * (1.f - Factor));
+}
+
+void AClickMovePlayerController::StartFlashlight(const FVector& CamLoc, const FRotator& CamRot, const FVector& ObjectLoc)
+{
+	// Widget del brazo.
+	if (FlashlightWidgetClass)
+	{
+		if (!FlashlightWidget)
+		{
+			FlashlightWidget = CreateWidget<UFlashlightWidget>(this, FlashlightWidgetClass);
+			if (FlashlightWidget) FlashlightWidget->AddToViewport(5);
+		}
+		if (FlashlightWidget) FlashlightWidget->Show();
+	}
+
+	// Luz.
+	const FQuat Q = CamRot.Quaternion();
+	const FVector LightLoc = CamLoc
+		+ Q.GetForwardVector() * ExamineLightOffset.X
+		+ Q.GetRightVector() * ExamineLightOffset.Y
+		+ Q.GetUpVector() * ExamineLightOffset.Z;
+	const FRotator LightRot = (ObjectLoc - LightLoc).Rotation();
+
+	if (!ExamineLight && GetWorld())
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ExamineLight = GetWorld()->SpawnActorDeferred<ASpotLight>(
+			ASpotLight::StaticClass(), FTransform(LightRot, LightLoc), nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+
+		if (ExamineLight)
+		{
+			USpotLightComponent* C = ExamineLight->SpotLightComponent;
+			C->SetMobility(EComponentMobility::Movable);
+			ExamineLight->FinishSpawning(FTransform(LightRot, LightLoc));
+		}
+	}
+
+	if (ExamineLight)
+	{
+		ExamineLight->SetActorLocationAndRotation(LightLoc, LightRot);
+
+		USpotLightComponent* C = ExamineLight->SpotLightComponent;
+		C->SetLightColor(ExamineLightColor);
+		C->SetAttenuationRadius(ExamineLightRadius);
+		C->SetInnerConeAngle(ExamineLightInnerCone);
+		C->SetOuterConeAngle(ExamineLightOuterCone);
+		C->SetCastShadows(true);
+		C->SetIntensity(ExamineLightAlpha * ExamineLightIntensity);
+	}
+
+	ExamineLightTarget = 1.f;
+}
+
+void AClickMovePlayerController::StopFlashlight()
+{
+	ExamineLightTarget = 0.f;
+
+	if (FlashlightWidget)
+	{
+		FlashlightWidget->Hide(); // cambia a "presionando" y se retira
+	}
+}
+
+void AClickMovePlayerController::TickFlashlight(float DeltaTime)
+{
+	if (!ExamineLight)
+	{
+		return;
+	}
+
+	ExamineLightAlpha = FMath::FInterpConstantTo(
+		ExamineLightAlpha, ExamineLightTarget, DeltaTime, 1.f / FMath::Max(ExamineLightFadeTime, 0.01f));
+
+	ExamineLight->SpotLightComponent->SetIntensity(ExamineLightAlpha * ExamineLightIntensity);
+
+	if (ExamineLightTarget <= 0.f && ExamineLightAlpha <= 0.f)
+	{
+		ExamineLight->Destroy();
+		ExamineLight = nullptr;
+	}
 }
 
 
@@ -736,6 +821,7 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	TickExamineAnim(DeltaTime);
+	TickFlashlight(DeltaTime);
 	TickPhotoTransition(DeltaTime);
 	if (bPhotoMode)
 	{
@@ -1217,6 +1303,7 @@ void AClickMovePlayerController::PushExamine(AActor* TargetActor)
 
 		const FVector EndLoc = FPPawn->GetCameraLocation() + FPPawn->GetCameraRotation().Vector() * Distance;
 		StartExamineAnim(TargetActor, EndLoc, FPPawn->GetCameraRotation().Quaternion(), false);
+		StartFlashlight(FPPawn->GetCameraLocation(), FPPawn->GetCameraRotation(), EndLoc);
 	}
 
 	FocusStack.Add(Layer);
@@ -1362,6 +1449,7 @@ void AClickMovePlayerController::PopFocus()
 	case EInteractionMode::Examine:
 		if (Layer.ExamineTarget)
 		{
+			StopFlashlight();
 			// Vuelve volando a su lugar; la colisión se reactiva al llegar.
 			StartExamineAnim(Layer.ExamineTarget, Layer.ExamineOriginalLocation,
 				Layer.ExamineOriginalRotation.Quaternion(), true);
