@@ -14,7 +14,11 @@
   <component name="ChangeListManager">
     <list default="true" id="06f82558-739e-4758-a73b-44a8ed883dd4" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/.idea.TopDownPrueba/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" beforeDir="false" afterPath="$PROJECT_DIR$/Content/DetectiveStart/Maps/DetectiveOffice_Layout.umap" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Assets/source/Pattern2D_58298.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Assets/source/Pattern2D_58298.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Characters/Mannequins/Materials/M_Mannequin.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Characters/Mannequins/Materials/M_Mannequin.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Widget/Images/Gemini_Generated_Image_poy7lfpoy7lfpoy7.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/Images/Gemini_Generated_Image_poy7lfpoy7lfpoy7.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Widget/WBP_Camera.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/WBP_Camera.uasset" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/Content/Widget/WBP_Tel.uasset" beforeDir="false" afterPath="$PROJECT_DIR$/Content/Widget/WBP_Tel.uasset" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -257,6 +261,7 @@
       <workItem from="1797786682096" duration="3859000" />
       <workItem from="1797861721462" duration="2793000" />
       <workItem from="1797876607769" duration="1510000" />
+      <workItem from="1797885969781" duration="1936000" />
     </task>
     <servers />
   </component>
