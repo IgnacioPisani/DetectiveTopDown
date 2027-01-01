@@ -22,6 +22,18 @@ void UPickableComponent::BeginPlay()
 	Owner->OnEndCursorOver.AddDynamic(this, &UPickableComponent::HandleEndCursorOver);
 }
 
+void UPickableComponent::GetApproachPoints(TArray<FVector>& Out) const
+{
+    if (const AActor* A = GetOwner())
+    {
+       const FTransform T = A->GetActorTransform();
+       for (const FVector& Local : ApproachOffsets)
+       {
+          Out.Add(T.TransformPosition(Local));
+       }
+    }
+}
+
 void UPickableComponent::HandleBeginCursorOver(AActor* TouchedActor)
 {
 	if (!bEnableHoverHighlight || !HoverHighlightMaterial) return;

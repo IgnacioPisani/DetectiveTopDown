@@ -22,6 +22,25 @@ class UPickableComponent : public UActorComponent
 
 public:
 	UPickableComponent();
+	
+	/** Si está activo, el personaje camina hasta un punto de acercamiento antes de interactuar. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Approach")
+    bool bWalkToInteract = false;
+    
+    /** Puntos desde donde se puede usar el objeto (relativos al actor). Ponelos sobre el NavMesh. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Approach",
+    	meta = (EditCondition = "bWalkToInteract", MakeEditWidget = true))
+    TArray<FVector> ApproachOffsets;
+    
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Approach",
+    	meta = (EditCondition = "bWalkToInteract", ClampMin = "10"))
+    float ApproachAcceptanceRadius = 60.f;
+    
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Approach",
+    	meta = (EditCondition = "bWalkToInteract"))
+    bool bFaceObjectOnArrival = true;
+    
+    void GetApproachPoints(TArray<FVector>& Out) const;
 
 	/** Opcional: cámara fija a la que se va ANTES de mostrar el widget (ej: el teléfono). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|ShowUI",

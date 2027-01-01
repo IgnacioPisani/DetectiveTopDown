@@ -6,6 +6,7 @@
 #include "Engine/Engine.h"
 #include "Kismet/KismetRenderingLibrary.h"
 #include "Engine/Canvas.h"
+#include "NavigationPath.h"
 #include "VictimFileSubsystem.h"
 #include "EvidenceSubsystem.h"
 #include "Engine/GameInstance.h"
@@ -49,6 +50,126 @@ void AClickMovePlayerController::SetPhotoZoom(ARoomCameraPivot* Pivot, float Fac
 	Cam->SetOrthoWidth(PhotoInitialOrthoWidth * Factor);
 	// Mantiene al personaje fijo en pantalla mientras cambia el zoom.
 	Pivot->SetActorLocation(PhotoInitialPivotLoc + PhotoFocusOffset * (1.f - Factor));
+}
+
+bool AClickMovePlayerController::ResolveApproachPoint(const UPickableComponent* Pickable, FVector& OutPoint) const
+{
+	const APawn* PawnCharacter = GetPawn();
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!PawnCharacter || !Nav || !Pickable || !Pickable->GetOwner())
+	{
+		return false;
+	}
+
+	TArray<FVector> Points;
+	Pickable->GetApproachPoints(Points);
+	if (Points.Num() == 0)
+	{
+		Points.Add(Pickable->GetOwner()->GetActorLocation());
+	}
+
+	float BestScore = TNumericLimits<float>::Max();
+	bool bFound = false;
+
+	for (const FVector& Pt : Points)
+	{
+		FNavLocation Proj;
+		if (!Nav->ProjectPointToNavigation(Pt, Proj, FVector(80.f, 80.f, 200.f)))
+		{
+			continue;
+		}
+
+		UNavigationPath* Path = UNavigationSystemV1::FindPathToLocationSynchronously(
+			GetWorld(), PawnCharacter->GetActorLocation(), Proj.Location, const_cast<APawn*>(PawnCharacter));
+
+		// Longitud del path si existe; si no, distancia recta. Los parciales no se descartan.
+		float Score = FVector::Dist2D(PawnCharacter->GetActorLocation(), Proj.Location);
+		if (Path && Path->IsValid())
+		{
+			Score = Path->GetPathLength();
+			if (Path->IsPartial())
+			{
+				Score += 1000.f; // se prefiere un path completo, pero un parcial sirve
+			}
+		}
+
+		UE_LOG(LogTemp, Warning, TEXT(">>> Resolve: Pt=%s Proj=%s Score=%f Partial=%d"),
+			*Pt.ToString(), *Proj.Location.ToString(), Score,
+			Path ? (int32)Path->IsPartial() : -1);
+
+		if (Score < BestScore)
+		{
+			BestScore = Score;
+			OutPoint = Proj.Location;
+			bFound = true;
+		}
+	}
+
+	if (bFound)
+	{
+		UE_LOG(LogTemp, Warning, TEXT(">>> Resolve: GANADOR=%s Score=%f"), *OutPoint.ToString(), BestScore);
+	}
+	return bFound;
+}
+void AClickMovePlayerController::InteractOrApproach(AActor* Target, UPickableComponent* Pickable)
+{
+	APawn* PawnCharacter = GetPawn();
+
+	UE_LOG(LogTemp, Warning, TEXT(">>> IOA entrada: Target=%s Walk=%d Pawn=%s Mode=%d Mode(SubScene)=%d"),
+		*GetNameSafe(Target),
+		Pickable ? (int32)Pickable->bWalkToInteract : -1,
+		*GetNameSafe(PawnCharacter),
+		(int32)GetCurrentMode(),
+		Pickable ? (int32)Pickable->Mode : -1);
+
+	if (Pickable->bWalkToInteract && PawnCharacter && GetCurrentMode() == EInteractionMode::None)
+	{
+		FVector Point;
+		if (!ResolveApproachPoint(Pickable, Point))
+		{
+			UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: ResolveApproachPoint FALLÓ (sin punto alcanzable en NavMesh)"), *GetNameSafe(Target));
+			return;
+		}
+
+		const float Dist = FVector::Dist2D(PawnCharacter->GetActorLocation(), Point);
+		UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: Point=%s Dist=%f Radius=%f"),
+			*GetNameSafe(Target), *Point.ToString(), Dist, Pickable->ApproachAcceptanceRadius);
+
+		// SimpleMoveToLocation no se mueve si el destino está a < ~120: lo tratamos como "ya llegó".
+		const float NearRadius = FMath::Max(Pickable->ApproachAcceptanceRadius, 130.f);
+		if (Dist <= NearRadius)
+		{
+			UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: ya está cerca (Dist=%f <= %f), interactúa directo"),
+				*GetNameSafe(Target), Dist, NearRadius);
+
+			if (Pickable->bFaceObjectOnArrival)
+			{
+				FRotator R = (Target->GetActorLocation() - PawnCharacter->GetActorLocation()).Rotation();
+				R.Pitch = 0.f;
+				R.Roll = 0.f;
+				PawnCharacter->SetActorRotation(R);
+			}
+
+			StopMovement();
+			HandlePickableInteraction(Target, Pickable);
+			return;
+		}
+
+		PendingPickableActor = Target;
+		PendingPickableComponent = Pickable;
+		PendingApproachLocation = Point;
+		bHasApproachLocation = true;
+		PendingApproachElapsed = 0.f;
+		ApproachStoppedTime = 0.f;
+
+		UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: caminando al punto, esperando llegada"), *GetNameSafe(Target));
+		UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Point);
+		return;
+	}
+
+	UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: sin acercamiento (Walk=%d, Mode=%d), interacción directa"),
+		*GetNameSafe(Target), (int32)Pickable->bWalkToInteract, (int32)GetCurrentMode());
+	HandlePickableInteraction(Target, Pickable);
 }
 
 void AClickMovePlayerController::StartFlashlight(const FVector& CamLoc, const FRotator& CamRot, const FVector& ObjectLoc)
@@ -816,13 +937,13 @@ void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
 // ------------------------------------------------------------------------
 // Input handlers
 // ------------------------------------------------------------------------
-
 void AClickMovePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	TickExamineAnim(DeltaTime);
 	TickFlashlight(DeltaTime);
 	TickPhotoTransition(DeltaTime);
+
 	if (bPhotoMode)
 	{
 		if (!IsInputKeyDown(EKeys::RightMouseButton))
@@ -838,15 +959,14 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 			return;
 		}
 	}
+
 	if (!IsFocused())
 	{
 		if (!CachedCameraBoom.IsValid() && !ActiveRoomPivot.IsValid())
 		{
-			// Fallback: todavía no entramos a ninguna habitación con cámara fija
-			// (por ejemplo, el primer frame antes de pisar el primer trigger).
-			if (APawn* ControlledPawn = GetPawn())
+			if (APawn* CamPawn = GetPawn())
 			{
-				CachedCameraBoom = ControlledPawn->FindComponentByClass<USpringArmComponent>();
+				CachedCameraBoom = CamPawn->FindComponentByClass<USpringArmComponent>();
 			}
 		}
 
@@ -858,6 +978,7 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 			Boom->SetRelativeRotation(FRotator(CurrentRotation.Pitch, NewYaw, CurrentRotation.Roll));
 		}
 	}
+
 	if (!PendingPickableActor.IsValid() || !PendingPickableComponent.IsValid())
 	{
 		return;
@@ -870,15 +991,74 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 
-	const float DistSq = FVector::DistSquared2D(
-		ControlledPawn->GetActorLocation(), PendingPickableActor->GetActorLocation());
+	// Si no responde en un rato (quedó trabado), cancelamos.
+	PendingApproachElapsed += DeltaTime;
+	if (bHasApproachLocation && PendingApproachElapsed > ApproachTimeout)
+	{
+		UE_LOG(LogTemp, Warning, TEXT(">>> CANCELADO por timeout"));
+		StopMovement();
+		ClearPendingPickable();
+		return;
+	}
 
-	if (DistSq <= FMath::Square(PickableApproachAcceptanceRadius))
+	const FVector Goal = bHasApproachLocation
+		? PendingApproachLocation
+		: PendingPickableActor->GetActorLocation();
+	const float Radius = bHasApproachLocation
+		? PendingPickableComponent->ApproachAcceptanceRadius
+		: PickableApproachAcceptanceRadius;
+
+	const float DistSq = FVector::DistSquared2D(ControlledPawn->GetActorLocation(), Goal);
+	bool bArrived = DistSq <= FMath::Square(Radius);
+
+	// Si el personaje se detuvo (path terminado o bloqueado), decidimos ahora.
+	if (bHasApproachLocation && !bArrived && PendingApproachElapsed > 0.4f)
+	{
+		if (ControlledPawn->GetVelocity().SizeSquared2D() < 25.f)
+		{
+			ApproachStoppedTime += DeltaTime;
+		}
+		else
+		{
+			ApproachStoppedTime = 0.f;
+		}
+
+		if (ApproachStoppedTime > 0.3f)
+		{
+			if (DistSq <= FMath::Square(Radius * 3.f))
+			{
+				UE_LOG(LogTemp, Warning, TEXT(">>> Frenó cerca (Dist=%f), se da por llegado"), FMath::Sqrt(DistSq));
+				bArrived = true;
+			}
+			else
+			{
+				UE_LOG(LogTemp, Warning, TEXT(">>> CANCELADO frenó lejos Dist=%f Radius=%f"),
+					FMath::Sqrt(DistSq), Radius);
+				StopMovement();
+				ClearPendingPickable();
+				return;
+			}
+		}
+	}
+
+	if (bArrived)
 	{
 		AActor* TargetActor = PendingPickableActor.Get();
 		UPickableComponent* TargetPickable = PendingPickableComponent.Get();
+		UE_LOG(LogTemp, Warning, TEXT(">>> LLEGÓ Target=%s Pickable=%s"),
+			*GetNameSafe(TargetActor), *GetNameSafe(TargetPickable));
+
+		const bool bFace = bHasApproachLocation && TargetPickable && TargetPickable->bFaceObjectOnArrival;
 		ClearPendingPickable();
 		StopMovement();
+
+		if (bFace && TargetActor)
+		{
+			FRotator R = (TargetActor->GetActorLocation() - ControlledPawn->GetActorLocation()).Rotation();
+			R.Pitch = 0.f;
+			R.Roll = 0.f;
+			ControlledPawn->SetActorRotation(R);
+		}
 
 		if (TargetActor && TargetPickable && TargetPickable->bIsPickable)
 		{
@@ -886,11 +1066,11 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 }
-
 void AClickMovePlayerController::ClearPendingPickable()
 {
 	PendingPickableActor = nullptr;
 	PendingPickableComponent = nullptr;
+	bHasApproachLocation = false;
 }
 
 void AClickMovePlayerController::OnInputStarted()
@@ -913,7 +1093,7 @@ void AClickMovePlayerController::OnInputStarted()
 		{
 			if (CanInteractWithPickable(Pickable))
 			{
-				HandlePickableInteraction(Hit.GetActor(), Pickable);
+				InteractOrApproach(Hit.GetActor(), Pickable);
 				return;
 			}
 		}
@@ -959,6 +1139,7 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 	{
 		return;
 	}
+	if (PendingPickableActor.IsValid()) return;
 
 	CachedDestination = FloorLocation;
 
@@ -976,7 +1157,11 @@ void AClickMovePlayerController::OnSetDestinationReleased()
 	{
 		return;
 	}
-
+	if (PendingPickableActor.IsValid())
+	{
+		FollowTime = 0.f;
+		return;
+	}
 	// Click corto: navega al punto por NavMesh. Click sostenido/arrastrado:
 	// ya nos movimos frame a frame en OnSetDestinationTriggered, no hace falta más.
 	if (FollowTime <= ShortPressThreshold)
@@ -1133,6 +1318,9 @@ void AClickMovePlayerController::ReleaseMouseCapture()
 
 void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPickableComponent* Pickable)
 {
+	UE_LOG(LogTemp, Warning, TEXT(">>> HandlePickable Target=%s FadeBusy=%d Mode=%d"),
+		*GetNameSafe(Target), (int32)bFadeBusy, Pickable ? (int32)Pickable->Mode : -1);
+
 	if (bFadeBusy) return;
 
 	GrantVictimData(Pickable);
@@ -1271,6 +1459,8 @@ void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera)
 
 void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AActor* EntryPoint)
 {
+	UE_LOG(LogTemp, Warning, TEXT(">>> PushSubScene Pawn=%s Entry=%s"),
+	*GetNameSafe(PawnClass), *GetNameSafe(EntryPoint));
 	OnSubSceneStateChanged.Broadcast(true);
 	if (!PawnClass || !EntryPoint || !GetWorld())
 	{

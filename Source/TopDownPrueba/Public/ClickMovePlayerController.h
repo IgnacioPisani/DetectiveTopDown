@@ -39,6 +39,8 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<UUserWidget> VictimFileWidgetClass;
 
+	float ApproachStoppedTime = 0.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Examine", meta = (ClampMin = "0.05"))
 	float ExamineMoveTime = 0.45f;
 
@@ -274,6 +276,16 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	 *  disparar su interacción. Null si no hay ninguno pendiente. */
 	UPROPERTY()
 	TWeakObjectPtr<AActor> PendingPickableActor;
+
+	FVector PendingApproachLocation = FVector::ZeroVector;
+	bool bHasApproachLocation = false;
+	float PendingApproachElapsed = 0.f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "ClickToMove")
+	float ApproachTimeout = 8.f;
+
+	void InteractOrApproach(AActor* Target, UPickableComponent* Pickable);
+	bool ResolveApproachPoint(const UPickableComponent* Pickable, FVector& OutPoint) const;
 
 	void ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target, const FText& Title);
 	UPROPERTY()
