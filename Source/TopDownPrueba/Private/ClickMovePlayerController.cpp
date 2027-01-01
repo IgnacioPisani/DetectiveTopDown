@@ -263,6 +263,11 @@ void AClickMovePlayerController::TickFlashlight(float DeltaTime)
 
 	ExamineLight->SpotLightComponent->SetIntensity(ExamineLightAlpha * ExamineLightIntensity);
 
+	if (FlashlightWidget)
+	{
+		FlashlightWidget->SetFlash(ExamineLightColor, ExamineLightAlpha, ExamineLight);
+	}
+
 	if (ExamineLightTarget <= 0.f && ExamineLightAlpha <= 0.f)
 	{
 		ExamineLight->Destroy();

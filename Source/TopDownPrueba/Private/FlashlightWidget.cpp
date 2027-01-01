@@ -6,10 +6,11 @@ void UFlashlightWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (Image_Arm)
+	if (Image_Arm && Cast<UTexture>(Image_Arm->GetBrush().GetResourceObject()))
 	{
 		OriginalBrush = Image_Arm->GetBrush();
 	}
+	SetIdleBrush();
 
 	State = EState::Hidden;
 	Progress = 0.f;
@@ -22,7 +23,13 @@ void UFlashlightWidget::SetIdleBrush()
 	if (!Image_Arm) return;
 	FSlateBrush B = OriginalBrush;
 	if (IdleTexture) B.SetResourceObject(IdleTexture);
-	Image_Arm->SetBrush(B);
+	ShowBrush(B);
+}
+
+void UFlashlightWidget::ShowBrush(FSlateBrush Brush)
+{
+	Lighting.ApplyToBrush(Brush, this);
+	Image_Arm->SetBrush(Brush);
 }
 
 void UFlashlightWidget::SetPressedBrush()
@@ -30,12 +37,13 @@ void UFlashlightWidget::SetPressedBrush()
 	if (!Image_Arm || !PressedTexture) return;
 	FSlateBrush B = OriginalBrush;
 	B.SetResourceObject(PressedTexture);
-	Image_Arm->SetBrush(B);
+	ShowBrush(B);
 }
 
 void UFlashlightWidget::Show()
 {
 	SetIdleBrush();
+	if (State == EState::Hidden) Lighting.Reset(); // entra ya adaptada a la luz del lugar
 	State = EState::In; // continúa desde el Progress actual, sin saltos
 }
 
@@ -77,6 +85,11 @@ void UFlashlightWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 
 	default:
 		break;
+	}
+
+	if (State != EState::Hidden)
+	{
+		Lighting.Update(GetOwningPlayer(), InDeltaTime, FlashColor, FlashAmount, FlashActor.Get());
 	}
 
 	Apply();

@@ -8,8 +8,25 @@ void UPhotoHUDWidget::NativeConstruct()
 	Super::NativeConstruct();
 	if (Image_Frame)
 	{
-		OriginalBrush = Image_Frame->GetBrush();
+		if (Cast<UTexture>(Image_Frame->GetBrush().GetResourceObject()))
+		{
+			OriginalBrush = Image_Frame->GetBrush();
+		}
+		ShowBrush(OriginalBrush);
 	}
+	Lighting.Reset();
+}
+
+void UPhotoHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	Lighting.Update(GetOwningPlayer(), InDeltaTime);
+}
+
+void UPhotoHUDWidget::ShowBrush(FSlateBrush Brush)
+{
+	Lighting.ApplyToBrush(Brush, this);
+	Image_Frame->SetBrush(Brush);
 }
 
 void UPhotoHUDWidget::PlayShotImage()
@@ -21,7 +38,7 @@ void UPhotoHUDWidget::PlayShotImage()
 
 	FSlateBrush Brush = OriginalBrush;
 	Brush.SetResourceObject(ShotTexture);
-	Image_Frame->SetBrush(Brush);
+	ShowBrush(Brush);
 
 	GetWorld()->GetTimerManager().SetTimer(RestoreTimer, this,
 		&UPhotoHUDWidget::RestoreImage, ShotImageTime, false);
@@ -31,6 +48,6 @@ void UPhotoHUDWidget::RestoreImage()
 {
 	if (Image_Frame)
 	{
-		Image_Frame->SetBrush(OriginalBrush);
+		ShowBrush(OriginalBrush);
 	}
 }
