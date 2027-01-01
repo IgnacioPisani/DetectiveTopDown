@@ -133,6 +133,9 @@ FName PhotoHideTag = TEXT("PhotoHide");
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	bool IsFocused() const { return FocusStack.Num() > 0; }
 
+	/** Hay un fundido o un viaje de cámara en curso. */
+	bool IsTransitioning() const { return bFadeBusy; }
+
 	/** Centraliza la regla de "¿este pickable puede reaccionar ahora?",
 	 *  usada tanto por el click como por el hover. */
 	UFUNCTION(BlueprintPure, Category = "Interaction")
@@ -297,7 +300,19 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 
 	void ClearPendingPickable();
 
-void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = false);	void PushFirstPersonCamera(ACameraActor* Camera);
+void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = false, AActor* Source = nullptr);	void PushFirstPersonCamera(ACameraActor* Camera, bool bGlide = false);
+
+	/** Lleva la vista hasta Target en CameraGlideTime, bloqueando el input; al llegar llama a OnArrived. */
+	void GlideViewTo(AActor* Target, TFunction<void()> OnArrived = nullptr);
+
+	/** Segundos que tarda la cámara en viajar hasta un objeto de la sub-escena (ej: el teléfono) y en volver. */
+	UPROPERTY(EditAnywhere, Category = "Camera|Glide", meta = (ClampMin = "0"))
+	float CameraGlideTime = 1.1f;
+
+	/** Suavidad del arranque y la frenada: 1 = velocidad constante, 3 = muy marcada. */
+	UPROPERTY(EditAnywhere, Category = "Camera|Glide", meta = (ClampMin = "1"))
+	float CameraGlideEase = 2.2f;
+
 	void PushSubScene(TSubclassOf<APawn> PawnClass, AActor* EntryPoint);
 	void PushExamine(AActor* TargetActor);
 	void GrantVictimData(const UPickableComponent* Pickable);

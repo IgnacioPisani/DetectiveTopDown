@@ -24,6 +24,9 @@ struct FFocusLayer
 
 	bool bLinkedToPrevious = false;
 
+	/** La cámara llegó viajando (sin fundido) y vuelve igual (Mode == FirstPersonView). */
+	bool bGlideCamera = false;
+
 	/** Pawn que estaba poseído antes de entrar a esta capa. */
 	UPROPERTY()
 	TObjectPtr<APawn> PreviousPawn = nullptr;

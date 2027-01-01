@@ -13,6 +13,8 @@
 #include "EvidenceComponent.h"
 #include "Engine/SceneCapture2D.h"
 #include "FlashlightWidget.h"
+#include "TelefonoWidget.h"
+#include "Engine/LocalPlayer.h"
 #include "Engine/SpotLight.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -369,6 +371,29 @@ void AClickMovePlayerController::RunWithFade(TFunction<void()> Action)
 		FadeOutTime + FadeHoldTime, false);
 }
 
+
+void AClickMovePlayerController::GlideViewTo(AActor* Target, TFunction<void()> OnArrived)
+{
+	const float Time = FMath::Max(CameraGlideTime, 0.01f);
+
+	bFadeBusy = true;
+	StopMovement();
+	ClearPendingPickable();
+	SetViewTargetWithBlend(Target, Time, EViewTargetBlendFunction::VTBlend_EaseInOut, CameraGlideEase);
+
+	FTimerHandle Handle;
+	GetWorldTimerManager().SetTimer(Handle,
+		FTimerDelegate::CreateWeakLambda(this, [this, OnArrived]()
+		{
+			bFadeBusy = false;
+			CurrentClickablePrimitive = nullptr; // vuelve a evaluar qué hay bajo el mouse (resaltado)
+			if (OnArrived)
+			{
+				OnArrived();
+			}
+		}),
+		Time, false);
+}
 
 void AClickMovePlayerController::RefreshRoomVisibility()
 {
@@ -930,6 +955,14 @@ void AClickMovePlayerController::OnVictimDataDiscovered()
 
 void AClickMovePlayerController::OpenVictimFileAuto()
 {
+	// En medio de un fundido la pila está por cambiar: esperamos a que termine.
+	if (bFadeBusy)
+	{
+		GetWorldTimerManager().SetTimer(AutoOpenTimer, this,
+			&AClickMovePlayerController::OpenVictimFileAuto, 0.2f, false);
+		return;
+	}
+
 	if (bPhotoMode) ExitPhotoMode();
 	// Ya está abierta como capa superior: no la duplicamos.
 	if (FocusStack.Num() > 0
@@ -1290,8 +1323,10 @@ void AClickMovePlayerController::OnLook(const FInputActionValue& Value)
 		const FQuat NewQuat = YawDelta * PitchDelta * CurrentQuat;
 		Target->SetActorRotation(NewQuat);
 	}
-	else if (Mode == EInteractionMode::EnterSubScene)
+	else if (Mode == EInteractionMode::EnterSubScene && !bFadeBusy && IsInputKeyDown(EKeys::RightMouseButton))
 	{
+		// Solo con el click derecho apretado. No alcanza con que llegue movimiento:
+		// si el mouse quedó capturado, llega aunque no se apriete nada.
 		if (ASubSceneFirstPersonPawn* FPPawn = Cast<ASubSceneFirstPersonPawn>(GetPawn()))
 		{
 			FPPawn->AddLookInput(Delta);
@@ -1304,7 +1339,11 @@ void AClickMovePlayerController::OnCancel()
 	if (bPhotoMode || bFadeBusy) return;
 
 	const EInteractionMode Mode = GetCurrentMode();
-	if (Mode == EInteractionMode::FirstPersonView || Mode == EInteractionMode::EnterSubScene)
+	const bool bClosesCamera = FocusStack.Num() > 0 && FocusStack.Last().bLinkedToPrevious;
+	const int32 CameraIndex = FocusStack.Num() - (bClosesCamera ? 2 : 1);
+	const bool bGlidesBack = FocusStack.IsValidIndex(CameraIndex) && FocusStack[CameraIndex].bGlideCamera;
+	if (!bGlidesBack
+		&& (Mode == EInteractionMode::FirstPersonView || Mode == EInteractionMode::EnterSubScene || bClosesCamera))
 	{
 		RunWithFade([this]() { PopFocus(); });
 	}
@@ -1337,6 +1376,12 @@ void AClickMovePlayerController::ReleaseMouseCapture()
 		Viewport->SetMouseCaptureMode(EMouseCaptureMode::CaptureDuringMouseDown);
 		Viewport->SetMouseLockMode(EMouseLockMode::DoNotLock);
 	}
+
+	// SetInputMode(GameOnly) ya pidió capturar el mouse: cambiar el modo no lo suelta.
+	if (ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		LocalPlayer->GetSlateOperations().ReleaseMouseCapture().ReleaseMouseLock();
+	}
 }
 
 // ------------------------------------------------------------------------
@@ -1362,23 +1407,36 @@ void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPick
 
 			if (FocusCam.IsValid())
 			{
-				// Con cámara: fundido, la cámara se posa, y luego aparece el widget.
-				RunWithFade([this, WClass, FocusCam, Delay]()
+				// Con cámara: la cámara llega, se posa, y luego aparece el widget.
+				TWeakObjectPtr<AActor> Source = Target;
+				// En una sub-escena la cámara viaja. Desde la habitación (cámara ortográfica) va con fundido.
+				const bool bGlide = GetCurrentMode() == EInteractionMode::EnterSubScene;
+
+				auto Open = [this, WClass, FocusCam, Delay, Source, bGlide]()
 				{
-					PushFirstPersonCamera(FocusCam.Get());
+					PushFirstPersonCamera(FocusCam.Get(), bGlide);
 
 					FTimerHandle H;
 					GetWorldTimerManager().SetTimer(H,
-						FTimerDelegate::CreateWeakLambda(this, [this, WClass]()
+						FTimerDelegate::CreateWeakLambda(this, [this, WClass, Source]()
 						{
 							// Si el jugador cerró la cámara mientras tanto, no abrimos nada.
 							if (GetCurrentMode() == EInteractionMode::FirstPersonView)
 							{
-								PushShowUI(WClass, true);
+								PushShowUI(WClass, true, Source.Get());
 							}
 						}),
-						FMath::Max(Delay, 0.01f), false);
-				});
+						FMath::Max(Delay + (bGlide ? CameraGlideTime : 0.f), 0.02f), false);
+				};
+
+				if (bGlide)
+				{
+					Open();
+				}
+				else
+				{
+					RunWithFade(Open);
+				}
 			}
 			else
 			{
@@ -1438,7 +1496,7 @@ bool AClickMovePlayerController::GetFloorLocationUnderCursor(FVector& OutLocatio
 // Stack de foco
 // ------------------------------------------------------------------------
 
-void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious)
+void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious, AActor* Source)
 {
 	if (!WidgetClass)
 	{
@@ -1454,6 +1512,13 @@ void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass
 
 	if (Layer.Widget)
 	{
+		// El teléfono se dibuja pegado al modelo 3D que se clickeó. Va antes de AddToViewport:
+		// mover widgets ya visibles descarta su parte Slate y dejan de actualizarse.
+		if (UTelefonoWidget* PhoneWidget = Cast<UTelefonoWidget>(Layer.Widget))
+		{
+			PhoneWidget->AttachToPhone(Source);
+		}
+
 		Layer.Widget->AddToViewport();
 
 		FInputModeGameAndUI InputMode;
@@ -1467,7 +1532,7 @@ void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass
 	FocusStack.Add(Layer);
 }
 
-void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera)
+void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera, bool bGlide)
 {
 	if (!Camera)
 	{
@@ -1479,7 +1544,16 @@ void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera)
 	Layer.PreviousPawn = GetPawn();
 	Layer.PreviousViewTarget = GetViewTarget();
 
-	SetViewTargetWithBlend(Camera, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
+	Layer.bGlideCamera = bGlide;
+
+	if (bGlide)
+	{
+		GlideViewTo(Camera);
+	}
+	else
+	{
+		SetViewTargetWithBlend(Camera, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
+	}
 	SetPhotoBackgroundHidden(true);
 	FocusStack.Add(Layer);
 }
@@ -1639,7 +1713,11 @@ void AClickMovePlayerController::PopFocus()
 	switch (Layer.Mode)
 	{
 	case EInteractionMode::ShowUI:
-		if (Layer.Widget)
+		if (UTelefonoWidget* PhoneWidget = Cast<UTelefonoWidget>(Layer.Widget))
+		{
+			PhoneWidget->Dismiss(); // se desvanece mientras la cámara se aleja
+		}
+		else if (Layer.Widget)
 		{
 			Layer.Widget->RemoveFromParent();
 		}
@@ -1651,6 +1729,22 @@ void AClickMovePlayerController::PopFocus()
 		{
 			PopFocus(); // cierra la capa de cámara que la precede
 		}
+		break;
+
+	case EInteractionMode::FirstPersonView:
+		// Volvemos a mirar desde donde estábamos (sub-escena o cámara de la habitación).
+		if (AActor* BackTo = IsValid(Layer.PreviousViewTarget) ? Layer.PreviousViewTarget.Get() : Cast<AActor>(GetPawn()))
+		{
+			if (Layer.bGlideCamera)
+			{
+				GlideViewTo(BackTo);
+			}
+			else
+			{
+				SetViewTargetWithBlend(BackTo, 0.f);
+			}
+		}
+		SetPhotoBackgroundHidden(false);
 		break;
 
 	case EInteractionMode::EnterSubScene:

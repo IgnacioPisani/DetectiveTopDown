@@ -41,7 +41,7 @@ void UPickableComponent::HandleBeginCursorOver(AActor* TouchedActor)
 	const AClickMovePlayerController* PC = Cast<AClickMovePlayerController>(
 		UGameplayStatics::GetPlayerController(this, 0));
 
-	if (!PC || !PC->CanInteractWithPickable(this)) return;
+	if (!PC || PC->IsTransitioning() || !PC->CanInteractWithPickable(this)) return;
 
 	for (UMeshComponent* Mesh : CachedMeshComponents)
 	{
