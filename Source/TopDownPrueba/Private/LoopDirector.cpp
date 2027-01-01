@@ -103,7 +103,7 @@ void ALoopDirector::Tick(float DeltaTime)
 
             L->SetIntensity(NewIntensity);
 
-            UE_LOG(LogTemp, Warning,
+            UE_LOG(LogTemp, Verbose,
                 TEXT("[BLINK] %s | Intensidad: %.2f | Estado: %s"),
                 *GetNameSafe(L),
                 NewIntensity,
@@ -136,11 +136,12 @@ void ALoopDirector::ApplyLoop(int32 Index)
     UE_LOG(LogTemp, Warning, TEXT("[LOOP] LightBases antes: %d"), LightBases.Num());
 
     // 1. Restaurar actores ocultos por el loop anterior
-    for (const TWeakObjectPtr<AActor>& Weak : LoopHiddenActors)
+    for (const TPair<TWeakObjectPtr<AActor>, bool>& Pair : LoopHiddenActors)
     {
-        if (AActor* A = Weak.Get())
+        if (AActor* A = Pair.Key.Get())
         {
             A->Tags.Remove(LoopHiddenTag);
+            A->SetActorEnableCollision(Pair.Value);
 
             if (!IsRoomManaged(World, A))
             {
@@ -178,10 +179,15 @@ void ALoopDirector::ApplyLoop(int32 Index)
 
         for (AActor* A : Found)
         {
+            if (!LoopHiddenActors.Contains(A))
+            {
+                LoopHiddenActors.Add(A, A->GetActorEnableCollision());
+            }
+
+            // Sin colisión: si no, lo invisible sigue frenando al personaje y tapando clicks.
             A->Tags.AddUnique(LoopHiddenTag);
             A->SetActorHiddenInGame(true);
-
-            LoopHiddenActors.AddUnique(A);
+            A->SetActorEnableCollision(false);
         }
     }
 
@@ -332,6 +338,13 @@ void ALoopDirector::NextLoop()
 
     bBusy = true;
 
+    if (AClickMovePlayerController* ClickPC =
+        Cast<AClickMovePlayerController>(
+            UGameplayStatics::GetPlayerController(this, 0)))
+    {
+        ClickPC->BeginLoopTransition();
+    }
+
     if (APlayerController* PC = UGameplayStatics::GetPlayerController(this, 0))
     {
         if (PC->PlayerCameraManager)
@@ -393,8 +406,6 @@ void ALoopDirector::DoTeleportAndAdvance()
             }
         }
 
-        PC->SnapRoomPivotToPawn();
-
         if (PC->PlayerCameraManager)
         {
             PC->PlayerCameraManager->StartCameraFade(
@@ -417,4 +428,11 @@ void ALoopDirector::DoTeleportAndAdvance()
 void ALoopDirector::FinishLoop()
 {
     bBusy = false;
+
+    if (AClickMovePlayerController* PC =
+        Cast<AClickMovePlayerController>(
+            UGameplayStatics::GetPlayerController(this, 0)))
+    {
+        PC->EndLoopTransition();
+    }
 }

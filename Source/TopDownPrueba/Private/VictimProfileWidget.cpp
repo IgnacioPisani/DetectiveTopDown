@@ -56,6 +56,12 @@ void UVictimProfileWidget::NativeDestruct()
 		{
 			Data->OnVictimDataChanged.RemoveDynamic(this, &UVictimProfileWidget::RefreshFromData);
 		}
+
+		// Si no, una ficha ya cerrada marca la foto nueva como vista y no se revela al abrirla.
+		if (UEvidenceSubsystem* Ev = GI->GetSubsystem<UEvidenceSubsystem>())
+		{
+			Ev->OnEvidenceChanged.RemoveDynamic(this, &UVictimProfileWidget::RefreshEvidence);
+		}
 	}
 
 	Super::NativeDestruct();

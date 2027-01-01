@@ -76,7 +76,7 @@ class ALoopDirector : public AActor
 	GENERATED_BODY()
 
 public:
-	void Tick(float DeltaTime);
+	virtual void Tick(float DeltaTime) override;
 	ALoopDirector();
 
 	UPROPERTY(EditAnywhere, Category = "Loop")
@@ -130,6 +130,7 @@ protected:
 	};
 
 	TMap<TWeakObjectPtr<ULightComponent>, FLightBase> LightBases;
-	TArray<TWeakObjectPtr<AActor>> LoopHiddenActors;
+	// Actores ocultos por el loop actual y si tenían colisión antes de ocultarlos.
+	TMap<TWeakObjectPtr<AActor>, bool> LoopHiddenActors;
 	bool bBusy = false;
 };

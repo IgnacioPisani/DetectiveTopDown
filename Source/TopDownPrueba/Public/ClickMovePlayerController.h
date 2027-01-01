@@ -122,7 +122,9 @@ FName PhotoHideTag = TEXT("PhotoHide");
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void RefreshRoomVisibility();
 
-	void SnapRoomPivotToPawn();
+	// Corta lo que el jugador esté haciendo mientras se cambia de loop y se lo teletransporta.
+	void BeginLoopTransition();
+	void EndLoopTransition();
 	
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void SetActiveRoomCamera(ARoomCameraPivot* Pivot);
@@ -250,6 +252,7 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 
 	FVector CachedDestination = FVector::ZeroVector;
 	float FollowTime = 0.f;
+	bool bMoveClick = false; // el click en curso es para caminar, no para usar un objeto
 
 	void OnInputStarted();
 	void OnSetDestinationTriggered();
@@ -346,6 +349,9 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = false, AActor* Source = nullptr);	void PushFirstPersonCamera(ACameraActor* Camera, bool bGlide = false);
 
 	/** Lleva la vista hasta Target en CameraGlideTime, bloqueando el input; al llegar llama a OnArrived. */
+	void FocusInputOnWidget(UUserWidget* Widget);
+	void RefreshHover();
+	FTimerHandle FocusWidgetTimer; // interfaz que espera a que llegue la cámara
 	void GlideViewTo(AActor* Target, TFunction<void()> OnArrived = nullptr);
 
 	/** Segundos que tarda la cámara en viajar hasta un objeto de la sub-escena (ej: el teléfono) y en volver. */

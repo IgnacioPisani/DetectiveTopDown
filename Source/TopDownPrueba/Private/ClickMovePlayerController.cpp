@@ -321,6 +321,12 @@ void AClickMovePlayerController::SetActiveRoomCamera(ARoomCameraPivot* Pivot)
 		return;
 	}
 
+	// El zoom de la foto se calculó para la habitación vieja: se cierra antes de cambiar.
+	if (bPhotoMode)
+	{
+		ExitPhotoMode();
+	}
+
 	// Si había un zoom out en curso, restauramos el pivote viejo ANTES de cambiar de habitación.
 	if (PhotoTrans == EPhotoTrans::ZoomOut)
 	{
@@ -401,7 +407,11 @@ void AClickMovePlayerController::RunWithFade(TFunction<void()> Action)
 			// Se libera el input a mitad del fundido de entrada.
 			FTimerHandle Release;
 			GetWorldTimerManager().SetTimer(Release,
-				FTimerDelegate::CreateWeakLambda(this, [this]() { bFadeBusy = false; }),
+				FTimerDelegate::CreateWeakLambda(this, [this]()
+				{
+					bFadeBusy = false;
+					RefreshHover();
+				}),
 				FMath::Max(0.01f, FadeInTime * 0.5f), false);
 		}),
 		FadeOutTime + FadeHoldTime, false);
@@ -422,13 +432,49 @@ void AClickMovePlayerController::GlideViewTo(AActor* Target, TFunction<void()> O
 		FTimerDelegate::CreateWeakLambda(this, [this, OnArrived]()
 		{
 			bFadeBusy = false;
-			CurrentClickablePrimitive = nullptr; // vuelve a evaluar qué hay bajo el mouse (resaltado)
+			RefreshHover();
 			if (OnArrived)
 			{
 				OnArrived();
 			}
 		}),
 		Time, false);
+}
+
+void AClickMovePlayerController::RefreshHover()
+{
+	// Durante la transición no se resalta nada. Al terminar se vuelve a evaluar qué hay bajo
+	// el mouse; si no, un objeto que ya estaba ahí no se resalta hasta sacar y volver a entrar.
+	if (UPrimitiveComponent* Hovered = CurrentClickablePrimitive.Get())
+	{
+		UPrimitiveComponent::DispatchMouseOverEvents(Hovered, nullptr);
+	}
+	CurrentClickablePrimitive = nullptr;
+}
+
+void AClickMovePlayerController::BeginLoopTransition()
+{
+	if (bPhotoMode)
+	{
+		ExitPhotoMode();
+	}
+	if (PhotoTrans == EPhotoTrans::ZoomOut)
+	{
+		SetPhotoZoom(ActiveRoomPivot.Get(), 1.f);
+		PhotoTrans = EPhotoTrans::None;
+		PhotoInitialOrthoWidth = 0.f;
+	}
+
+	StopMovement();
+	ClearPendingPickable();
+	bMoveClick = false;
+	bFadeBusy = true;
+}
+
+void AClickMovePlayerController::EndLoopTransition()
+{
+	bFadeBusy = false;
+	RefreshHover();
 }
 
 void AClickMovePlayerController::RefreshRoomVisibility()
@@ -517,24 +563,6 @@ void AClickMovePlayerController::GrantVictimData(const UPickableComponent* Picka
 	}
 }
 
-void AClickMovePlayerController::SnapRoomPivotToPawn()
-{
-	ARoomCameraPivot* Pivot = ActiveRoomPivot.Get();
-	const APawn* P = GetPawn();
-	if (Pivot && P && Pivot->bFollowPawn)
-	{
-		const FVector Loc = Pivot->GetActorLocation();
-		Pivot->SetActorLocation(FVector(P->GetActorLocation().X, P->GetActorLocation().Y, Loc.Z));
-	}
-
-	UE_LOG(LogTemp, Warning, TEXT(">>> Snap: Pivot=%s Arm=%f BoomRot=%s ViewTarget=%s FOV=%f"),
-		*GetNameSafe(Pivot),
-		Pivot ? Pivot->GetCameraBoom()->TargetArmLength : 0.f,
-		Pivot ? *Pivot->GetCameraBoom()->GetRelativeRotation().ToString() : TEXT("none"),
-		*GetNameSafe(GetViewTarget()),
-		PlayerCameraManager ? PlayerCameraManager->GetFOVAngle() : 0.f);
-}
-
 void AClickMovePlayerController::BeginPlay()
 {
 	Super::BeginPlay();
@@ -555,7 +583,8 @@ void AClickMovePlayerController::BeginPlay()
 	SetInputMode(FInputModeGameOnly());
 
 	ReleaseMouseCapture();   // <-- top-down empieza SIN captura forzada
-	if (APawn* ControlledPawn = GetPawn())
+	// Si una habitación ya puso su cámara, no la pisamos con la del personaje.
+	if (APawn* ControlledPawn = ActiveRoomPivot.IsValid() ? nullptr : GetPawn())
 	{
 		if (USpringArmComponent* Boom = ControlledPawn->FindComponentByClass<USpringArmComponent>())
 		{
@@ -631,7 +660,7 @@ void AClickMovePlayerController::EnterPhotoMode()
 
 	StopMovement();
 	ClearPendingPickable();
-	FollowTime = 0.f;
+	bMoveClick = false;
 	if (ClickMarker)
 	{
 		ClickMarker->Hide(); // que no salga en la foto
@@ -977,6 +1006,7 @@ void AClickMovePlayerController::ToggleVictimFile()
 	if (GetCurrentMode() == EInteractionMode::None)
 	{
 		StopMovement();
+		ClearPendingPickable(); // si iba camino a un objeto, no lo usa con la ficha abierta
 		PushShowUI(VictimFileWidgetClass);
 	}
 }
@@ -1013,6 +1043,7 @@ void AClickMovePlayerController::OpenVictimFileAuto()
 	}
 
 	StopMovement();
+	ClearPendingPickable();
 	PushShowUI(VictimFileWidgetClass);
 }
 
@@ -1219,6 +1250,10 @@ void AClickMovePlayerController::ClearPendingPickable()
 
 void AClickMovePlayerController::OnInputStarted()
 {
+	// Cada click empieza de cero, aunque el anterior se haya soltado con una interfaz abierta.
+	bMoveClick = false;
+	FollowTime = 0.f;
+
 	if (bFadeBusy) return;
 	if (bPhotoMode) return;
 	const EInteractionMode Mode = GetCurrentMode();
@@ -1246,6 +1281,7 @@ void AClickMovePlayerController::OnInputStarted()
 	if (!IsFocused())
 	{
 		StopMovement();
+		bMoveClick = GetFloorLocationUnderCursor(CachedDestination);
 	}
 }
 
@@ -1271,7 +1307,7 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 {
 	if (bFadeBusy) return;
 	if (bPhotoMode) return;
-	if (IsFocused())
+	if (IsFocused() || !bMoveClick)
 	{
 		return;
 	}
@@ -1296,20 +1332,11 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 
 void AClickMovePlayerController::OnSetDestinationReleased()
 {
-	if (bPhotoMode) return;
-	if (bFadeBusy)
+	// Si el click disparó una interacción, no mandamos al personaje a caminar además.
+	const bool bWasMoveClick = bMoveClick;
+	bMoveClick = false;
+	if (!bWasMoveClick || bPhotoMode || bFadeBusy || IsFocused() || PendingPickableActor.IsValid())
 	{
-		// El click ya disparó una interacción: no mandamos al personaje a un destino viejo.
-		FollowTime = 0.f;
-		return;
-	}
-	if (IsFocused())
-	{
-		return;
-	}
-	if (PendingPickableActor.IsValid())
-	{
-		FollowTime = 0.f;
 		return;
 	}
 	// Click corto: navega al punto por NavMesh. Click sostenido/arrastrado:
@@ -1319,8 +1346,6 @@ void AClickMovePlayerController::OnSetDestinationReleased()
 		UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, CachedDestination);
 		ShowClickMarker(CachedDestination);
 	}
-
-	FollowTime = 0.f;
 }
 
 void AClickMovePlayerController::ShowClickMarker(const FVector& Destination)
@@ -1542,8 +1567,7 @@ void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPick
 				{
 					PushFirstPersonCamera(FocusCam.Get(), bGlide);
 
-					FTimerHandle H;
-					GetWorldTimerManager().SetTimer(H,
+					GetWorldTimerManager().SetTimer(FocusWidgetTimer,
 						FTimerDelegate::CreateWeakLambda(this, [this, WClass, Source]()
 						{
 							// Si el jugador cerró la cámara mientras tanto, no abrimos nada.
@@ -1637,7 +1661,10 @@ void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass
 	Layer.PreviousPawn = GetPawn();
 	Layer.Widget = CreateWidget<UUserWidget>(this, WidgetClass);
 
-	if (Layer.Widget)
+	if (!Layer.Widget)
+	{
+		return; // sin interfaz no hay nada que cerrar: no apilamos una capa vacía
+	}
 	{
 		// El teléfono se dibuja pegado al modelo 3D que se clickeó. Va antes de AddToViewport:
 		// mover widgets ya visibles descarta su parte Slate y dejan de actualizarse.
@@ -1647,16 +1674,20 @@ void AClickMovePlayerController::PushShowUI(TSubclassOf<UUserWidget> WidgetClass
 		}
 
 		Layer.Widget->AddToViewport();
-
-		FInputModeGameAndUI InputMode;
-		InputMode.SetWidgetToFocus(Layer.Widget->TakeWidget());
-		InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
-		InputMode.SetHideCursorDuringCapture(false);
-		SetInputMode(InputMode);
-		bShowMouseCursor = true;
+		FocusInputOnWidget(Layer.Widget);
 	}
 
 	FocusStack.Add(Layer);
+}
+
+void AClickMovePlayerController::FocusInputOnWidget(UUserWidget* Widget)
+{
+	FInputModeGameAndUI InputMode;
+	InputMode.SetWidgetToFocus(Widget->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	InputMode.SetHideCursorDuringCapture(false);
+	SetInputMode(InputMode);
+	bShowMouseCursor = true;
 }
 
 void AClickMovePlayerController::PushFirstPersonCamera(ACameraActor* Camera, bool bGlide)
@@ -1689,7 +1720,6 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 {
 	UE_LOG(LogTemp, Warning, TEXT(">>> PushSubScene Pawn=%s Entry=%s"),
 	*GetNameSafe(PawnClass), *GetNameSafe(EntryPoint));
-	OnSubSceneStateChanged.Broadcast(true);
 	if (!PawnClass || !EntryPoint || !GetWorld())
 	{
 		return;
@@ -1712,6 +1742,11 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 	}
 
 	Layer.SpawnedPawn = NewPawn;
+	OnSubSceneStateChanged.Broadcast(true); // recién acá: si algo falló antes, no entramos
+
+	// Antes de apagarle la colisión al personaje: si todavía lo controla el jugador, los
+	// triggers de habitación creen que salió caminando y pueden cambiar la cámara.
+	Possess(NewPawn);
 
 	// Escondemos el pawn de top-down en vez de destruirlo: conserva posición y estado
 	// para cuando volvamos con PopFocus().
@@ -1722,7 +1757,6 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 		PawnToHide->SetActorTickEnabled(false);
 	}
 
-	Possess(NewPawn);
 	SetViewTargetWithBlend(NewPawn, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
 	SetPhotoBackgroundHidden(true);
 	FocusStack.Add(Layer);
@@ -1856,9 +1890,16 @@ void AClickMovePlayerController::PopFocus()
 		{
 			PopFocus(); // cierra la capa de cámara que la precede
 		}
+		else if (FocusStack.Num() > 0 && FocusStack.Last().Mode == EInteractionMode::ShowUI && FocusStack.Last().Widget)
+		{
+			FocusInputOnWidget(FocusStack.Last().Widget); // abajo quedó otra interfaz (ej: el teléfono)
+		}
 		break;
 
 	case EInteractionMode::FirstPersonView:
+		// Si la interfaz todavía no había aparecido, que no aparezca en la próxima entrada.
+		GetWorldTimerManager().ClearTimer(FocusWidgetTimer);
+
 		// Volvemos a mirar desde donde estábamos (sub-escena o cámara de la habitación).
 		if (AActor* BackTo = IsValid(Layer.PreviousViewTarget) ? Layer.PreviousViewTarget.Get() : Cast<AActor>(GetPawn()))
 		{

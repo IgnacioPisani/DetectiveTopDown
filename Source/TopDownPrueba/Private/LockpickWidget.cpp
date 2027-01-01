@@ -211,7 +211,8 @@ FReply ULockpickWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, con
 	{
 		SetKeyboardFocus();
 		bMouseHeld = true;
-		return FReply::Handled();
+		// Con captura, soltar el botón fuera de la ventana también cuenta.
+		return FReply::Handled().CaptureMouse(TakeWidget());
 	}
 	return FReply::Unhandled();
 }
@@ -221,7 +222,13 @@ FReply ULockpickWidget::NativeOnMouseButtonUp(const FGeometry& InGeometry, const
 	if (InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
 		bMouseHeld = false;
-		return FReply::Handled();
+		return FReply::Handled().ReleaseMouseCapture();
 	}
 	return FReply::Unhandled();
+}
+
+void ULockpickWidget::NativeOnMouseCaptureLost(const FCaptureLostEvent& CaptureLostEvent)
+{
+	Super::NativeOnMouseCaptureLost(CaptureLostEvent);
+	bMouseHeld = false;
 }
