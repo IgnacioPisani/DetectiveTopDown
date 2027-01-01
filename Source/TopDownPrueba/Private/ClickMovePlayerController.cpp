@@ -33,6 +33,13 @@
 #include "PickableComponent.h"
 #include "SubSceneFirstPersonPawn.h"
 
+// Distancia a la que se da por llegado. El path following frena cuando la cápsula toca
+// el destino (no su centro), así que exigir menos que eso cancelaría siempre la interacción.
+static float GetEffectiveApproachRadius(const APawn& Pawn, const UPickableComponent& Pickable)
+{
+	return FMath::Max(Pickable.ApproachAcceptanceRadius, Pawn.GetSimpleCollisionRadius() * 1.2f + 15.f);
+}
+
 AClickMovePlayerController::AClickMovePlayerController()
 {
 	bShowMouseCursor = true;
@@ -71,8 +78,17 @@ bool AClickMovePlayerController::ResolveApproachPoint(const UPickableComponent* 
 	float BestScore = TNumericLimits<float>::Max();
 	bool bFound = false;
 
+	const FVector OwnerLocation = Pickable->GetOwner()->GetActorLocation();
+
 	for (const FVector& Pt : Points)
 	{
+		if (FVector::Dist2D(Pt, OwnerLocation) > 500.f)
+		{
+			UE_LOG(LogTemp, Warning, TEXT(">>> %s: el punto de acercamiento %s está muy lejos del objeto. ")
+				TEXT("ApproachOffsets es relativo al actor, no van coordenadas de mundo."),
+				*GetNameSafe(Pickable->GetOwner()), *Pt.ToString());
+		}
+
 		FNavLocation Proj;
 		if (!Nav->ProjectPointToNavigation(Pt, Proj, FVector(80.f, 80.f, 200.f)))
 		{
@@ -136,7 +152,7 @@ void AClickMovePlayerController::InteractOrApproach(AActor* Target, UPickableCom
 			*GetNameSafe(Target), *Point.ToString(), Dist, Pickable->ApproachAcceptanceRadius);
 
 		// SimpleMoveToLocation no se mueve si el destino está a < ~120: lo tratamos como "ya llegó".
-		const float NearRadius = FMath::Max(Pickable->ApproachAcceptanceRadius, 130.f);
+		const float NearRadius = FMath::Max(GetEffectiveApproachRadius(*PawnCharacter, *Pickable), 130.f);
 		if (Dist <= NearRadius)
 		{
 			UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: ya está cerca (Dist=%f <= %f), interactúa directo"),
@@ -1005,7 +1021,7 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		? PendingApproachLocation
 		: PendingPickableActor->GetActorLocation();
 	const float Radius = bHasApproachLocation
-		? PendingPickableComponent->ApproachAcceptanceRadius
+		? GetEffectiveApproachRadius(*ControlledPawn, *PendingPickableComponent)
 		: PickableApproachAcceptanceRadius;
 
 	const float DistSq = FVector::DistSquared2D(ControlledPawn->GetActorLocation(), Goal);
@@ -1153,6 +1169,12 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 void AClickMovePlayerController::OnSetDestinationReleased()
 {
 	if (bPhotoMode) return;
+	if (bFadeBusy)
+	{
+		// El click ya disparó una interacción: no mandamos al personaje a un destino viejo.
+		FollowTime = 0.f;
+		return;
+	}
 	if (IsFocused())
 	{
 		return;
