@@ -3,10 +3,19 @@
 #include "GameFramework/Actor.h"
 #include "ClickMovePlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 
 UPickableComponent::UPickableComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OutlineMaterial(
+		TEXT("/Game/Materials/Material_Instances/M_HoverOutline.M_HoverOutline"));
+	if (OutlineMaterial.Succeeded())
+	{
+		HoverHighlightMaterial = OutlineMaterial.Object;
+	}
 }
 
 void UPickableComponent::BeginPlay()
@@ -47,6 +56,8 @@ void UPickableComponent::HandleBeginCursorOver(AActor* TouchedActor)
 	{
 		if (Mesh)
 		{
+			// El contorno busca el borde de la silueta en Custom Depth.
+			Mesh->SetRenderCustomDepth(true);
 			Mesh->SetOverlayMaterial(HoverHighlightMaterial);
 		}
 	}
@@ -59,6 +70,7 @@ void UPickableComponent::HandleEndCursorOver(AActor* TouchedActor)
 		if (Mesh)
 		{
 			Mesh->SetOverlayMaterial(nullptr);
+			Mesh->SetRenderCustomDepth(false);
 		}
 	}
 }
