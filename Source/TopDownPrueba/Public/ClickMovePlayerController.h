@@ -300,6 +300,49 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 
 	void ClearPendingPickable();
 
+	/** Camina hasta que el centro del personaje llega al punto, no solo el borde de su cápsula. */
+	void MoveToApproachPoint(const FVector& Point);
+
+	/** Marca en el piso el punto al que va a caminar el personaje. */
+	void ShowClickMarker(const FVector& Destination);
+
+	UPROPERTY(EditAnywhere, Category = "ClickToMove|Marker")
+	bool bShowClickMarker = true;
+
+	UPROPERTY(EditAnywhere, Category = "ClickToMove|Marker")
+	FLinearColor ClickMarkerColor = FLinearColor(0.6f, 0.36f, 0.18f);
+
+	/** Diámetro de la onda, en unidades. */
+	UPROPERTY(EditAnywhere, Category = "ClickToMove|Marker", meta = (ClampMin = "10"))
+	float ClickMarkerSize = 120.f;
+
+	/** Duración de la onda, en segundos. */
+	UPROPERTY(EditAnywhere, Category = "ClickToMove|Marker", meta = (ClampMin = "0.05"))
+	float ClickMarkerTime = 0.8f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<class AClickMarker> ClickMarker;
+
+	/** Empieza a girar hacia el objeto pendiente; al terminar, interactúa. */
+	void StartFacingPending();
+	void TickFacingPending(float DeltaTime);
+
+	/** Velocidad media del giro hacia un objeto antes de usarlo, en grados por segundo. */
+	UPROPERTY(EditAnywhere, Category = "Interaction|Facing", meta = (ClampMin = "30"))
+	float FaceTurnSpeed = 220.f;
+
+	/** Duración mínima y máxima de ese giro, en segundos. */
+	UPROPERTY(EditAnywhere, Category = "Interaction|Facing", meta = (ClampMin = "0"))
+	float FaceMinTime = 0.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Interaction|Facing", meta = (ClampMin = "0"))
+	float FaceMaxTime = 0.7f;
+
+	bool bFacingPending = false;
+	float FaceStartYaw = 0.f;
+	float FaceElapsed = 0.f;
+	float FaceDuration = 0.f;
+
 void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = false, AActor* Source = nullptr);	void PushFirstPersonCamera(ACameraActor* Camera, bool bGlide = false);
 
 	/** Lleva la vista hasta Target en CameraGlideTime, bloqueando el input; al llegar llama a OnArrived. */

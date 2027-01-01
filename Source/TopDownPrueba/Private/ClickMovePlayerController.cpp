@@ -1,7 +1,10 @@
 #include "ClickMovePlayerController.h"
 
 #include "AIController.h"
+#include "ClickMarker.h"
 #include "NavigationSystem.h"
+#include "NavigationData.h"
+#include "Navigation/PathFollowingComponent.h"
 #include "Engine/Font.h"
 #include "Engine/Engine.h"
 #include "Kismet/KismetRenderingLibrary.h"
@@ -35,12 +38,15 @@
 #include "PickableComponent.h"
 #include "SubSceneFirstPersonPawn.h"
 
-// Distancia a la que se da por llegado. El path following frena cuando la cápsula toca
-// el destino (no su centro), así que exigir menos que eso cancelaría siempre la interacción.
-static float GetEffectiveApproachRadius(const APawn& Pawn, const UPickableComponent& Pickable)
+// Distancia que alcanza para interactuar si el personaje frenó antes de llegar al punto
+// (por ejemplo, porque algo le tapa el último tramo).
+static float GetFallbackApproachRadius(const APawn& Pawn, const UPickableComponent& Pickable)
 {
-	return FMath::Max(Pickable.ApproachAcceptanceRadius, Pawn.GetSimpleCollisionRadius() * 1.2f + 15.f);
+	return 3.f * FMath::Max(Pickable.ApproachAcceptanceRadius, Pawn.GetSimpleCollisionRadius() * 1.2f + 15.f);
 }
+
+// Menos que esto no se puede exigir: el personaje puede pasarse del punto entre dos cuadros.
+static constexpr float MinApproachRadius = 15.f;
 
 AClickMovePlayerController::AClickMovePlayerController()
 {
@@ -129,6 +135,36 @@ bool AClickMovePlayerController::ResolveApproachPoint(const UPickableComponent* 
 	}
 	return bFound;
 }
+
+void AClickMovePlayerController::MoveToApproachPoint(const FVector& Point)
+{
+	// Crea el componente de path following si hace falta y deja al personaje en camino.
+	UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Point);
+
+	// SimpleMoveToLocation frena cuando la cápsula toca el destino. Repetimos el pedido
+	// sin contar el radio del personaje, para que llegue al punto de verdad.
+	const APawn* ControlledPawn = GetPawn();
+	UPathFollowingComponent* PathFollowing = FindComponentByClass<UPathFollowingComponent>();
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	const ANavigationData* NavData = Nav && ControlledPawn
+		? Nav->GetNavDataForProps(GetNavAgentPropertiesRef(), ControlledPawn->GetNavAgentLocation())
+		: nullptr;
+	if (!PathFollowing || !NavData)
+	{
+		return;
+	}
+
+	const FPathFindingQuery Query(this, *NavData, ControlledPawn->GetNavAgentLocation(), Point);
+	const FPathFindingResult Result = Nav->FindPathSync(Query);
+	if (Result.IsSuccessful())
+	{
+		FAIMoveRequest Request(Point);
+		Request.SetAcceptanceRadius(5.f);
+		Request.SetReachTestIncludesAgentRadius(false);
+		PathFollowing->RequestMove(Request, Result.Path);
+	}
+}
+
 void AClickMovePlayerController::InteractOrApproach(AActor* Target, UPickableComponent* Pickable)
 {
 	APawn* PawnCharacter = GetPawn();
@@ -153,23 +189,23 @@ void AClickMovePlayerController::InteractOrApproach(AActor* Target, UPickableCom
 		UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: Point=%s Dist=%f Radius=%f"),
 			*GetNameSafe(Target), *Point.ToString(), Dist, Pickable->ApproachAcceptanceRadius);
 
-		// SimpleMoveToLocation no se mueve si el destino está a < ~120: lo tratamos como "ya llegó".
-		const float NearRadius = FMath::Max(GetEffectiveApproachRadius(*PawnCharacter, *Pickable), 130.f);
+		const float NearRadius = FMath::Max(Pickable->ApproachAcceptanceRadius, MinApproachRadius);
 		if (Dist <= NearRadius)
 		{
 			UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: ya está cerca (Dist=%f <= %f), interactúa directo"),
 				*GetNameSafe(Target), Dist, NearRadius);
 
+			StopMovement();
 			if (Pickable->bFaceObjectOnArrival)
 			{
-				FRotator R = (Target->GetActorLocation() - PawnCharacter->GetActorLocation()).Rotation();
-				R.Pitch = 0.f;
-				R.Roll = 0.f;
-				PawnCharacter->SetActorRotation(R);
+				PendingPickableActor = Target;
+				PendingPickableComponent = Pickable;
+				StartFacingPending();
 			}
-
-			StopMovement();
-			HandlePickableInteraction(Target, Pickable);
+			else
+			{
+				HandlePickableInteraction(Target, Pickable);
+			}
 			return;
 		}
 
@@ -181,7 +217,7 @@ void AClickMovePlayerController::InteractOrApproach(AActor* Target, UPickableCom
 		ApproachStoppedTime = 0.f;
 
 		UE_LOG(LogTemp, Warning, TEXT(">>> IOA %s: caminando al punto, esperando llegada"), *GetNameSafe(Target));
-		UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, Point);
+		MoveToApproachPoint(Point);
 		return;
 	}
 
@@ -596,6 +632,10 @@ void AClickMovePlayerController::EnterPhotoMode()
 	StopMovement();
 	ClearPendingPickable();
 	FollowTime = 0.f;
+	if (ClickMarker)
+	{
+		ClickMarker->Hide(); // que no salga en la foto
+	}
 
 	PhotoRot = FRotator(0.f, P->GetActorRotation().Yaw, 0.f);
 
@@ -1045,6 +1085,12 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		return;
 	}
 
+	if (bFacingPending)
+	{
+		TickFacingPending(DeltaTime);
+		return;
+	}
+
 	// Si no responde en un rato (quedó trabado), cancelamos.
 	PendingApproachElapsed += DeltaTime;
 	if (bHasApproachLocation && PendingApproachElapsed > ApproachTimeout)
@@ -1059,7 +1105,7 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		? PendingApproachLocation
 		: PendingPickableActor->GetActorLocation();
 	const float Radius = bHasApproachLocation
-		? GetEffectiveApproachRadius(*ControlledPawn, *PendingPickableComponent)
+		? FMath::Max(PendingPickableComponent->ApproachAcceptanceRadius, MinApproachRadius)
 		: PickableApproachAcceptanceRadius;
 
 	const float DistSq = FVector::DistSquared2D(ControlledPawn->GetActorLocation(), Goal);
@@ -1079,7 +1125,7 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 
 		if (ApproachStoppedTime > 0.3f)
 		{
-			if (DistSq <= FMath::Square(Radius * 3.f))
+			if (DistSq <= FMath::Square(GetFallbackApproachRadius(*ControlledPawn, *PendingPickableComponent)))
 			{
 				UE_LOG(LogTemp, Warning, TEXT(">>> Frenó cerca (Dist=%f), se da por llegado"), FMath::Sqrt(DistSq));
 				bArrived = true;
@@ -1103,16 +1149,14 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 			*GetNameSafe(TargetActor), *GetNameSafe(TargetPickable));
 
 		const bool bFace = bHasApproachLocation && TargetPickable && TargetPickable->bFaceObjectOnArrival;
-		ClearPendingPickable();
 		StopMovement();
 
 		if (bFace && TargetActor)
 		{
-			FRotator R = (TargetActor->GetActorLocation() - ControlledPawn->GetActorLocation()).Rotation();
-			R.Pitch = 0.f;
-			R.Roll = 0.f;
-			ControlledPawn->SetActorRotation(R);
+			StartFacingPending(); // interactúa cuando termina de girar
+			return;
 		}
+		ClearPendingPickable();
 
 		if (TargetActor && TargetPickable && TargetPickable->bIsPickable)
 		{
@@ -1120,8 +1164,54 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 		}
 	}
 }
+
+void AClickMovePlayerController::StartFacingPending()
+{
+	const APawn* ControlledPawn = GetPawn();
+	const AActor* Target = PendingPickableActor.Get();
+	if (!ControlledPawn || !Target)
+	{
+		ClearPendingPickable();
+		return;
+	}
+
+	const FVector ToTarget = Target->GetActorLocation() - ControlledPawn->GetActorLocation();
+	FaceStartYaw = ControlledPawn->GetActorRotation().Yaw;
+	const float Angle = FMath::Abs(FMath::FindDeltaAngleDegrees(FaceStartYaw, static_cast<float>(ToTarget.Rotation().Yaw)));
+
+	// Ya lo está mirando: no lo hacemos esperar.
+	FaceDuration = Angle < 3.f ? 0.f : FMath::Clamp(Angle / FaceTurnSpeed, FaceMinTime, FMath::Max(FaceMinTime, FaceMaxTime));
+	FaceElapsed = 0.f;
+	bFacingPending = true;
+}
+
+void AClickMovePlayerController::TickFacingPending(float DeltaTime)
+{
+	APawn* ControlledPawn = GetPawn();
+	AActor* Target = PendingPickableActor.Get();
+	UPickableComponent* Pickable = PendingPickableComponent.Get();
+
+	FaceElapsed += DeltaTime;
+	const float Alpha = FaceDuration > 0.f ? FMath::Clamp(FaceElapsed / FaceDuration, 0.f, 1.f) : 1.f;
+
+	// El destino se recalcula: el personaje todavía puede estar terminando de frenar.
+	const float TargetYaw = (Target->GetActorLocation() - ControlledPawn->GetActorLocation()).Rotation().Yaw;
+	const float Yaw = FaceStartYaw + FMath::FindDeltaAngleDegrees(FaceStartYaw, TargetYaw) * FMath::SmoothStep(0.f, 1.f, Alpha);
+	ControlledPawn->SetActorRotation(FRotator(0.f, Yaw, 0.f));
+
+	if (Alpha >= 1.f)
+	{
+		ClearPendingPickable();
+		if (Pickable->bIsPickable)
+		{
+			HandlePickableInteraction(Target, Pickable);
+		}
+	}
+}
+
 void AClickMovePlayerController::ClearPendingPickable()
 {
+	bFacingPending = false;
 	PendingPickableActor = nullptr;
 	PendingPickableComponent = nullptr;
 	bHasApproachLocation = false;
@@ -1199,7 +1289,7 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 
 	if (APawn* ControlledPawn = GetPawn())
 	{
-		const FVector WorldDirection = (CachedDestination - ControlledPawn->GetActorLocation()).GetSafeNormal();
+		const FVector WorldDirection = (CachedDestination - ControlledPawn->GetActorLocation()).GetSafeNormal2D();
 		ControlledPawn->AddMovementInput(WorldDirection, 1.0, false);
 	}
 }
@@ -1227,9 +1317,45 @@ void AClickMovePlayerController::OnSetDestinationReleased()
 	if (FollowTime <= ShortPressThreshold)
 	{
 		UAIBlueprintHelperLibrary::SimpleMoveToLocation(this, CachedDestination);
+		ShowClickMarker(CachedDestination);
 	}
 
 	FollowTime = 0.f;
+}
+
+void AClickMovePlayerController::ShowClickMarker(const FVector& Destination)
+{
+	const APawn* ControlledPawn = GetPawn();
+	UNavigationSystemV1* Nav = UNavigationSystemV1::GetCurrent(GetWorld());
+	if (!bShowClickMarker || !ControlledPawn || !Nav)
+	{
+		return;
+	}
+
+	// Mismo ajuste que hace el movimiento: si el punto no es caminable, no hay nada que marcar.
+	FNavLocation Nearest;
+	if (!Nav->ProjectPointToNavigation(Destination, Nearest))
+	{
+		return;
+	}
+
+	// Altura real del piso ahí (por ejemplo, arriba de la alfombra).
+	FVector FloorPoint(Nearest.Location.X, Nearest.Location.Y, ControlledPawn->GetNavAgentLocation().Z);
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(ClickMarker), true, ControlledPawn);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, FloorPoint + FVector(0.f, 0.f, 50.f), FloorPoint - FVector(0.f, 0.f, 100.f), ECC_Visibility, Params))
+	{
+		FloorPoint.Z = Hit.ImpactPoint.Z;
+	}
+
+	if (!ClickMarker)
+	{
+		ClickMarker = GetWorld()->SpawnActor<AClickMarker>();
+	}
+	if (ClickMarker)
+	{
+		ClickMarker->Show(FloorPoint, ClickMarkerColor, ClickMarkerSize, ClickMarkerTime);
+	}
 }
 
 void AClickMovePlayerController::OnClickPressed()
@@ -1481,11 +1607,12 @@ bool AClickMovePlayerController::GetFloorLocationUnderCursor(FVector& OutLocatio
 		return false;
 	}
 
-	// Usamos la altura Z actual del pawn como referencia del plano del piso.
+	// Usamos la altura de los pies del pawn como referencia del plano del piso: con la del
+	// centro, la cámara inclinada corre el destino respecto de donde se clickeó.
 	// Sirve mientras el piso sea plano (sin escalones/rampas); si tu escena
 	// tiene desniveles, este approach necesitaría ajustarse por zona.
 	const APawn* ControlledPawn = GetPawn();
-	const float FloorZ = ControlledPawn ? ControlledPawn->GetActorLocation().Z : 0.f;
+	const float FloorZ = ControlledPawn ? ControlledPawn->GetNavAgentLocation().Z : 0.f;
 
 	const FPlane FloorPlane(FVector(0.f, 0.f, FloorZ), FVector::UpVector);
 	OutLocation = FMath::RayPlaneIntersection(WorldOrigin, WorldDirection, FloorPlane);
