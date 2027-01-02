@@ -27,6 +27,8 @@ public:
 	FRotator GetCameraRotation() const { return Camera->GetComponentRotation(); }
 	/** Llamado por el PlayerController con el delta del mouse cuando este pawn está activo. */
 	void AddLookInput(FVector2D Delta);
+	/** Cuánto se puede mirar hacia los costados y hacia arriba/abajo, desde la vista inicial. */
+	void SetLookRange(float Yaw, float Pitch);
 	/** Vuelve la cámara a la rotación con la que arrancó la sub-escena. */
 	void ResetLookToEntry();
 

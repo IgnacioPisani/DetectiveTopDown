@@ -30,6 +30,14 @@ void ASubSceneFirstPersonPawn::AddLookInput(FVector2D Delta)
 
 	SetActorRotation(NewRotation);
 }
+void ASubSceneFirstPersonPawn::SetLookRange(float Yaw, float Pitch)
+{
+	MinYawOffset = -Yaw;
+	MaxYawOffset = Yaw;
+	MinPitch = EntryRotation.Pitch - Pitch;
+	MaxPitch = EntryRotation.Pitch + Pitch;
+}
+
 void ASubSceneFirstPersonPawn::ResetLookToEntry()
 {
 	SetActorRotation(EntryRotation);

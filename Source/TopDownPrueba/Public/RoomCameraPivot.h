@@ -29,6 +29,17 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Room", meta = (EditCondition = "bFollowPawn"))
 	float FollowSpeed = 6.f;
 
+	/** Cuánto sube la cámara cuando el mouse toca el borde de arriba de la pantalla, para ver
+	 *  lo que cuelga alto en las paredes. 0 = no se mueve. */
+	UPROPERTY(EditAnywhere, Category = "Room|Peek", meta = (ClampMin = "0"))
+	float PeekUpDistance = 0.f;
+
+	UPROPERTY(EditAnywhere, Category = "Room|Peek", meta = (ClampMin = "0.1"))
+	float PeekSpeed = 4.f;
+
+	/** CursorY: alto del mouse en pantalla, 0 = arriba y 1 = abajo. bAllowed = false la baja. */
+	void TickPeek(float CursorY, bool bAllowed, float DeltaTime);
+
 UCameraComponent* GetCamera() const { return Camera; }
 protected:
 	virtual void BeginPlay() override;
@@ -53,4 +64,6 @@ protected:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> RoomActors;
+
+	bool bPeeking = false;
 };

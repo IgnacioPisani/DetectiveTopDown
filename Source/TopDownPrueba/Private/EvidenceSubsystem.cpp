@@ -23,6 +23,7 @@ void UEvidenceSubsystem::CancelEvidenceRequest(FName EvidenceId)
 void UEvidenceSubsystem::ClearEvidence()
 {
 	Requested.Reset();
+	Pinned.Reset();
 	for (FEvidenceSlot& S : Slots)
 	{
 		S.bCaptured = false;
@@ -31,6 +32,15 @@ void UEvidenceSubsystem::ClearEvidence()
 		S.Title = FText::GetEmpty();
 	}
 	OnEvidenceChanged.Broadcast();
+}
+
+void UEvidenceSubsystem::PinEvidence(FName EvidenceId)
+{
+	if (IsCaptured(EvidenceId) && !Pinned.Contains(EvidenceId))
+	{
+		Pinned.Add(EvidenceId);
+		OnEvidenceChanged.Broadcast();
+	}
 }
 
 bool UEvidenceSubsystem::IsCaptured(FName EvidenceId) const

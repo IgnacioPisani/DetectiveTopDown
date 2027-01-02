@@ -36,8 +36,17 @@ class AClickMovePlayerController : public APlayerController
 	GENERATED_BODY()
 public:
 	AClickMovePlayerController();
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<UUserWidget> VictimFileWidgetClass;
+	/** EvidenceId de la polaroid de la víctima (la que da el teléfono). */
+	UPROPERTY(EditDefaultsOnly, Category = "Evidence")
+	FName VictimEvidenceId = TEXT("Evid_Victim");
+
+	/** Título de esa polaroid si todavía no se sabe el nombre. */
+	UPROPERTY(EditDefaultsOnly, Category = "Evidence")
+	FText UnknownVictimTitle = FText::FromString(TEXT("???"));
+
+	/** Aviso al conseguir una foto nueva. */
+	UPROPERTY(EditDefaultsOnly, Category = "Evidence")
+	FText NewEvidenceText = FText::FromString(TEXT("New evidence. It belongs on the board."));
 
 	float ApproachStoppedTime = 0.f;
 
@@ -97,8 +106,6 @@ public:
 UPROPERTY(EditDefaultsOnly, Category = "Photo")
 FName PhotoHideTag = TEXT("PhotoHide");
 
-	void ToggleVictimFile();
-
 	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05"))
 	float PhotoZoomTime = 0.35f;
 
@@ -111,13 +118,6 @@ FName PhotoHideTag = TEXT("PhotoHide");
 
 	UPROPERTY(EditDefaultsOnly, Category = "Photo|Transition", meta = (ClampMin = "0.05"))
 	float PhotoSettleTime = 0.25f;
-	// Abrir la ficha sola al descubrir un dato nuevo.
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	bool bAutoOpenVictimFile = true;
-
-	// Espera antes de abrirla (deja ver el feedback del objeto, ej. "CALLING...").
-	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (ClampMin = "0"))
-	float AutoOpenDelay = 1.5f;
 	
 	UFUNCTION(BlueprintCallable, Category = "Camera")
 	void RefreshRoomVisibility();
@@ -184,6 +184,10 @@ FName PhotoHideTag = TEXT("PhotoHide");
 	UPROPERTY(EditDefaultsOnly, Category = "Photo")
 	float PhotoCooldown = 0.7f;
 
+	/** Exposición de la foto, en pasos de luz. La pantalla usa 0.7; más alto, foto más clara. */
+	UPROPERTY(EditDefaultsOnly, Category = "Photo")
+	float PhotoExposure = 3.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Photo")
 	float PhotoTraceDistance = 2500.f;
 
@@ -200,9 +204,14 @@ protected:
 	UFUNCTION()
 	void OnVictimDataDiscovered();
 
-	void OpenVictimFileAuto();
+	class UEvidenceCaptionWidget* GetCaption();
 
-	FTimerHandle AutoOpenTimer;
+	UPROPERTY(Transient)
+	TObjectPtr<class UEvidenceCaptionWidget> Caption;
+
+	/** Tablero que se está usando (la capa de arriba es su sub-escena). */
+	UPROPERTY(Transient)
+	TObjectPtr<class AEvidenceBoard> ActiveBoard;
 
 UPROPERTY(EditDefaultsOnly, Category = "Camera")
 float CameraRotationStepDegrees = 45.f;
@@ -293,7 +302,7 @@ TWeakObjectPtr<USpringArmComponent> CachedCameraBoom;
 	void InteractOrApproach(AActor* Target, UPickableComponent* Pickable);
 	bool ResolveApproachPoint(const UPickableComponent* Pickable, FVector& OutPoint) const;
 
-	void ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target, const FText& Title);
+	void ComposePolaroid(UTexture* Photo, UTextureRenderTarget2D* Target, const FText& Title);
 	UPROPERTY()
 	TWeakObjectPtr<UPickableComponent> PendingPickableComponent;
 
@@ -363,6 +372,8 @@ void PushShowUI(TSubclassOf<UUserWidget> WidgetClass, bool bLinkedToPrevious = f
 	float CameraGlideEase = 2.2f;
 
 	void PushSubScene(TSubclassOf<APawn> PawnClass, AActor* EntryPoint);
+	bool PushSubSceneAt(TSubclassOf<APawn> PawnClass, const FTransform& Entry);
+	void PushEvidenceBoard(class AEvidenceBoard* Board);
 	void PushExamine(AActor* TargetActor);
 	void GrantVictimData(const UPickableComponent* Pickable);
 	/** Cierra la capa de foco más reciente y restaura lo anterior. */

@@ -443,6 +443,7 @@ void UTelefonoWidget::OnLlamar()
 			{
 				if (UVictimFileSubsystem* V = GI->GetSubsystem<UVictimFileSubsystem>())
 				{
+					V->SetVictimName(VictimNameToGive); // primero el nombre: es el título de la polaroid
 					V->SetVictimPhoto(BrokenPickTexture);
 				}
 			}

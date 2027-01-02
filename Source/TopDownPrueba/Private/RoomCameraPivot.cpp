@@ -77,3 +77,25 @@ void ARoomCameraPivot::HideExcept(const ARoomCameraPivot* Keep)
 		}
 	}
 }
+
+void ARoomCameraPivot::TickPeek(float CursorY, bool bAllowed, float DeltaTime)
+{
+	// Sube al tocar el borde y se queda mientras el mouse siga en la mitad de arriba:
+	// así se puede bajar hasta lo que apareció sin que la vista se escape.
+	if (!bAllowed || PeekUpDistance <= 0.f || CursorY > 0.55f)
+	{
+		bPeeking = false;
+	}
+	else if (CursorY < 0.05f)
+	{
+		bPeeking = true;
+	}
+
+	FVector Offset = Camera->GetRelativeLocation();
+	const float Goal = bPeeking ? PeekUpDistance : 0.f;
+	if (!FMath::IsNearlyEqual(Offset.Z, Goal, 0.05f))
+	{
+		Offset.Z = FMath::FInterpTo(Offset.Z, Goal, DeltaTime, PeekSpeed);
+		Camera->SetRelativeLocation(Offset);
+	}
+}

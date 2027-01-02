@@ -28,6 +28,8 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "PhotoHUDWidget.h"
+#include "EvidenceBoard.h"
+#include "EvidenceCaptionWidget.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "RoomCameraPivot.h"
@@ -637,8 +639,6 @@ void AClickMovePlayerController::SetupInputComponent()
 			EIC->BindAction(RotateCameraRightAction, ETriggerEvent::Started, this, &AClickMovePlayerController::OnRotateCameraRight);
 		}
 	}
-	// Tecla fija para abrir/cerrar la ficha de la víctima.
-	InputComponent->BindKey(EKeys::Tab, IE_Pressed, this, &AClickMovePlayerController::ToggleVictimFile);
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Pressed, this, &AClickMovePlayerController::EnterPhotoMode);
 	InputComponent->BindKey(EKeys::RightMouseButton, IE_Released, this, &AClickMovePlayerController::ExitPhotoMode);
 	InputComponent->BindKey(EKeys::LeftMouseButton, IE_Pressed, this, &AClickMovePlayerController::TakePhoto);
@@ -982,69 +982,37 @@ void AClickMovePlayerController::OnRotateCameraRight()
 	RotateCameraStep(CameraRotationStepDegrees);
 }
 
-void AClickMovePlayerController::ToggleVictimFile()
-{
-	if (bFadeBusy) return;
-	if (bPhotoMode) return;
-	if (!VictimFileWidgetClass)
-	{
-		return;
-	}
-
-	// Si la ficha es la capa de arriba, la cerramos.
-	if (GetCurrentMode() == EInteractionMode::ShowUI
-		&& FocusStack.Num() > 0
-		&& FocusStack.Last().Widget
-		&& FocusStack.Last().Widget->IsA(VictimFileWidgetClass))
-	{
-		PopFocus();
-		return;
-	}
-
-	// Solo se abre desde el top-down, sin ninguna otra capa activa
-	// (ni sub-escena, ni examine, ni otra UI como el teléfono).
-	if (GetCurrentMode() == EInteractionMode::None)
-	{
-		StopMovement();
-		ClearPendingPickable(); // si iba camino a un objeto, no lo usa con la ficha abierta
-		PushShowUI(VictimFileWidgetClass);
-	}
-}
-
+/** La foto de la víctima no se saca con la cámara: llega como dato y se convierte en una polaroid más. */
 void AClickMovePlayerController::OnVictimDataDiscovered()
 {
-	if (!bAutoOpenVictimFile || !VictimFileWidgetClass)
+	UEvidenceSubsystem* Ev = GetGameInstance()->GetSubsystem<UEvidenceSubsystem>();
+	const UVictimFileSubsystem* V = GetGameInstance()->GetSubsystem<UVictimFileSubsystem>();
+	if (!Ev || !V || !V->HasPhoto() || VictimEvidenceId.IsNone() || Ev->IsCaptured(VictimEvidenceId))
 	{
 		return;
 	}
 
-	// Si llegan varios datos juntos (nombre + edad + foto), se abre una sola vez.
-	GetWorldTimerManager().SetTimer(AutoOpenTimer, this,
-		&AClickMovePlayerController::OpenVictimFileAuto, AutoOpenDelay, false);
+	const int32 Slot = Ev->ResolveSlot(INDEX_NONE);
+	if (UTextureRenderTarget2D* RT = Ev->GetOrCreateRenderTarget(Slot))
+	{
+		const FText Title = V->HasName() ? V->GetVictimName() : UnknownVictimTitle;
+		ComposePolaroid(V->GetVictimPhoto(), RT, Title);
+		Ev->CommitEvidence(VictimEvidenceId, Title, Slot);
+	}
 }
 
-void AClickMovePlayerController::OpenVictimFileAuto()
+UEvidenceCaptionWidget* AClickMovePlayerController::GetCaption()
 {
-	// En medio de un fundido la pila está por cambiar: esperamos a que termine.
-	if (bFadeBusy)
+	if (!Caption)
 	{
-		GetWorldTimerManager().SetTimer(AutoOpenTimer, this,
-			&AClickMovePlayerController::OpenVictimFileAuto, 0.2f, false);
-		return;
+		Caption = CreateWidget<UEvidenceCaptionWidget>(this, UEvidenceCaptionWidget::StaticClass());
+		if (Caption)
+		{
+			Caption->SetCaptionFont(PolaroidFont, 30);
+			Caption->AddToViewport(50);
+		}
 	}
-
-	if (bPhotoMode) ExitPhotoMode();
-	// Ya está abierta como capa superior: no la duplicamos.
-	if (FocusStack.Num() > 0
-		&& FocusStack.Last().Widget
-		&& FocusStack.Last().Widget->IsA(VictimFileWidgetClass))
-	{
-		return;
-	}
-
-	StopMovement();
-	ClearPendingPickable();
-	PushShowUI(VictimFileWidgetClass);
+	return Caption;
 }
 
 void AClickMovePlayerController::RotateCameraStep(float DeltaYaw)
@@ -1068,6 +1036,16 @@ void AClickMovePlayerController::PlayerTick(float DeltaTime)
 	TickExamineAnim(DeltaTime);
 	TickFlashlight(DeltaTime);
 	TickPhotoTransition(DeltaTime);
+
+	if (ARoomCameraPivot* Pivot = ActiveRoomPivot.Get())
+	{
+		float MouseX = 0.f, MouseY = 0.f;
+		int32 SizeX = 0, SizeY = 0;
+		GetViewportSize(SizeX, SizeY);
+		const bool bMouse = SizeY > 0 && GetMousePosition(MouseX, MouseY);
+		Pivot->TickPeek(bMouse ? MouseY / SizeY : 1.f,
+			bMouse && !IsFocused() && !bPhotoMode && !bFadeBusy && PhotoTrans == EPhotoTrans::None, DeltaTime);
+	}
 
 	if (bPhotoMode)
 	{
@@ -1263,6 +1241,13 @@ void AClickMovePlayerController::OnInputStarted()
 		return;
 	}
 
+	// En el tablero el click agarra fotos.
+	if (ActiveBoard)
+	{
+		ActiveBoard->PressCursor();
+		return;
+	}
+
 	ClearPendingPickable();
 
 	FHitResult Hit;
@@ -1332,6 +1317,11 @@ void AClickMovePlayerController::OnSetDestinationTriggered()
 
 void AClickMovePlayerController::OnSetDestinationReleased()
 {
+	if (ActiveBoard)
+	{
+		ActiveBoard->ReleaseCursor();
+	}
+
 	// Si el click disparó una interacción, no mandamos al personaje a caminar además.
 	const bool bWasMoveClick = bMoveClick;
 	bMoveClick = false;
@@ -1606,6 +1596,15 @@ void AClickMovePlayerController::HandlePickableInteraction(AActor* Target, UPick
 	{
 		TSubclassOf<APawn> PawnClass = Pickable->SubScenePawnClass;
 		TWeakObjectPtr<AActor> Entry = Pickable->SubSceneEntryPoint;
+		if (AEvidenceBoard* Board = Cast<AEvidenceBoard>(Target))
+		{
+			TWeakObjectPtr<AEvidenceBoard> WeakBoard = Board;
+			RunWithFade([this, WeakBoard]()
+			{
+				if (WeakBoard.IsValid()) PushEvidenceBoard(WeakBoard.Get());
+			});
+			break;
+		}
 		RunWithFade([this, PawnClass, Entry]() { PushSubScene(PawnClass, Entry.Get()); });
 		break;
 	}
@@ -1720,9 +1719,31 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 {
 	UE_LOG(LogTemp, Warning, TEXT(">>> PushSubScene Pawn=%s Entry=%s"),
 	*GetNameSafe(PawnClass), *GetNameSafe(EntryPoint));
-	if (!PawnClass || !EntryPoint || !GetWorld())
+	if (EntryPoint)
+	{
+		PushSubSceneAt(PawnClass, EntryPoint->GetActorTransform());
+	}
+}
+
+void AClickMovePlayerController::PushEvidenceBoard(AEvidenceBoard* Board)
+{
+	if (!PushSubSceneAt(ASubSceneFirstPersonPawn::StaticClass(), Board->GetViewTransform()))
 	{
 		return;
+	}
+	if (ASubSceneFirstPersonPawn* View = Cast<ASubSceneFirstPersonPawn>(GetPawn()))
+	{
+		View->SetLookRange(18.f, 12.f); // el tablero no se pierde de vista
+	}
+	ActiveBoard = Board;
+	Board->BeginUse(this, GetCaption());
+}
+
+bool AClickMovePlayerController::PushSubSceneAt(TSubclassOf<APawn> PawnClass, const FTransform& Entry)
+{
+	if (!PawnClass || !GetWorld())
+	{
+		return false;
 	}
 
 	FFocusLayer Layer;
@@ -1734,11 +1755,11 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 	SpawnParams.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
 	APawn* NewPawn = GetWorld()->SpawnActor<APawn>(
-		PawnClass, EntryPoint->GetActorLocation(), EntryPoint->GetActorRotation(), SpawnParams);
+		PawnClass, Entry.GetLocation(), Entry.Rotator(), SpawnParams);
 
 	if (!NewPawn)
 	{
-		return;
+		return false;
 	}
 
 	Layer.SpawnedPawn = NewPawn;
@@ -1760,6 +1781,7 @@ void AClickMovePlayerController::PushSubScene(TSubclassOf<APawn> PawnClass, AAct
 	SetViewTargetWithBlend(NewPawn, 0.5f, EViewTargetBlendFunction::VTBlend_EaseInOut);
 	SetPhotoBackgroundHidden(true);
 	FocusStack.Add(Layer);
+	return true;
 }
 
 void AClickMovePlayerController::PushExamine(AActor* TargetActor)
@@ -1916,6 +1938,11 @@ void AClickMovePlayerController::PopFocus()
 		break;
 
 	case EInteractionMode::EnterSubScene:
+		if (ActiveBoard)
+		{
+			ActiveBoard->EndUse();
+			ActiveBoard = nullptr;
+		}
 		OnSubSceneStateChanged.Broadcast(false);
 
 		if (Layer.PreviousPawn)
@@ -1976,8 +2003,10 @@ EInteractionMode AClickMovePlayerController::GetCurrentMode() const
 
 void AClickMovePlayerController::OnEvidenceCaptured(FName EvidenceId, int32 SlotIndex)
 {
-	// Reutiliza la apertura automática de la ficha.
-	OnVictimDataDiscovered();
+	if (UEvidenceCaptionWidget* Line = GetCaption())
+	{
+		Line->ShowMessage(NewEvidenceText, 3.5f);
+	}
 }
 
 bool AClickMovePlayerController::TryCaptureEvidence()
@@ -2018,8 +2047,30 @@ bool AClickMovePlayerController::TryCaptureEvidence()
 		Query.AddIgnoredActor(PhotoCameraActor);
 		Query.AddIgnoredActor(EvOwner);
 
-		FHitResult Hit;
-		if (World->LineTraceSingleByChannel(Hit, CamLoc, Target, ECC_Visibility, Query))
+		// Alcanza con ver una parte: el centro puede estar tapado por algo apoyado encima.
+		const FVector Extent = Box.IsValid ? Box.GetExtent() * 0.7f : FVector::ZeroVector;
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, ToTarget).GetSafeNormal();
+		const float Half = FMath::Abs(Side.X) * Extent.X + FMath::Abs(Side.Y) * Extent.Y;
+		const FVector Near = -ToTarget.GetSafeNormal2D() * FMath::Min(Extent.X, Extent.Y);
+		const FVector Points[] = { Target, Target + Near, Target + Side * Half, Target - Side * Half,
+			Target + FVector(0.f, 0.f, Extent.Z) };
+
+		// Un choque pegado al objeto no lo tapa: la colisión de una pared puede ser más gruesa
+		// que la pared y envolver lo que cuelga de ella (el reloj).
+		const FBox Around = Box.IsValid ? Box.ExpandBy(25.f) : FBox(Target - FVector(25.f), Target + FVector(25.f));
+
+		bool bVisible = false;
+		for (const FVector& Point : Points)
+		{
+			FHitResult Hit;
+			if (!World->LineTraceSingleByChannel(Hit, CamLoc, Point, ECC_Visibility, Query)
+				|| Around.IsInsideOrOn(Hit.ImpactPoint))
+			{
+				bVisible = true;
+				break;
+			}
+		}
+		if (!bVisible)
 		{
 			continue; // hay algo en el medio
 		}
@@ -2069,6 +2120,11 @@ bool AClickMovePlayerController::TryCaptureEvidence()
 	UTextureRenderTarget2D* TempRT = Ev->GetCaptureRenderTarget();
 	Cap->TextureTarget = TempRT;
 	Cap->FOVAngle = VFov;
+
+	// La escena es muy oscura: la foto se expone más que la pantalla para que el objeto se reconozca.
+	Cap->PostProcessSettings.bOverride_AutoExposureBias = true;
+	Cap->PostProcessSettings.AutoExposureBias = PhotoExposure;
+
 	Cap->CaptureScene();
 
 	// Marco polaroid sobre la textura final de la casilla.
@@ -2079,7 +2135,7 @@ bool AClickMovePlayerController::TryCaptureEvidence()
 
 }
 
-void AClickMovePlayerController::ComposePolaroid(UTextureRenderTarget2D* Photo, UTextureRenderTarget2D* Target, const FText& Title)
+void AClickMovePlayerController::ComposePolaroid(UTexture* Photo, UTextureRenderTarget2D* Target, const FText& Title)
 {
 	if (!Photo || !Target)
 	{

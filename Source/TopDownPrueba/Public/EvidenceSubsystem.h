@@ -69,6 +69,13 @@ UTextureRenderTarget2D* GetCaptureRenderTarget();
 	UFUNCTION(BlueprintPure, Category = "Evidence")
 	bool IsCaptured(FName EvidenceId) const;
 
+	/** La foto ya está pinchada en su lugar del tablero. */
+	UFUNCTION(BlueprintPure, Category = "Evidence")
+	bool IsPinned(FName EvidenceId) const { return Pinned.Contains(EvidenceId); }
+
+	UFUNCTION(BlueprintCallable, Category = "Evidence")
+	void PinEvidence(FName EvidenceId);
+
 	// --- Uso interno (controller / widget) ---
 	bool CanCapture(FName EvidenceId) const { return Requested.Contains(EvidenceId) && !IsCaptured(EvidenceId); }
 	int32 ResolveSlot(int32 Preferred) const;
@@ -86,4 +93,7 @@ private:
 
 	UPROPERTY()
 	TSet<FName> Requested;
+
+	UPROPERTY()
+	TSet<FName> Pinned;
 };
